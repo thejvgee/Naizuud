@@ -3,6 +3,7 @@ package app
 // Захиалга, төлбөр, мэдэгдэл, хянах самбар, аудит
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -268,59 +269,68 @@ func (a *App) adminQPayInvoice(w http.ResponseWriter, r *http.Request) error {
 
 // qpayCallback: QPay энэ URL-ийг дуудахад төлбөрийг QPay-ээс дахин шалгаж баталгаажуулна (callback-д шууд итгэхгүй).
 func (a *App) qpayCallback(w http.ResponseWriter, r *http.Request) error {
-	payID := r.URL.Query().Get("payment_id")
-	var invoice *string
-	var status string
-	if err := a.db.QueryRow(r.Context(), `select qpay_invoice_id, status::text from payments where id = $1`, payID).Scan(&invoice, &status); err != nil {
-		return errNotFound
-	}
-	if status == "paid" {
-		return ok(w, map[string]string{"status": "paid"})
-	}
-	if invoice == nil {
-		return errNotFound
-	}
-	paid, err := a.qpay.IsPaid(r.Context(), *invoice)
+	st, err := a.checkQPay(r.Context(), r.URL.Query().Get("payment_id"))
 	if err != nil {
-		slog.Error("qpay check", "err", err)
-		return errf(http.StatusBadGateway, "QPay шалгаж чадсангүй")
+		return err
 	}
-	if !paid {
-		return ok(w, map[string]string{"status": "pending"})
-	}
-	return a.markPaid(w, r, payID)
+	return ok(w, map[string]string{"status": st})
 }
 
-func (a *App) markPaid(w http.ResponseWriter, r *http.Request, payID string) error {
+// markPaid нь pending төлбөрийг төлсөн болгож, ачаа/захиалгыг шинэчилнэ. Давтан дуудахад аюулгүй.
+func (a *App) markPaid(ctx context.Context, payID string) error {
 	var customer string
-	err := a.tx(r.Context(), func(tx pgx.Tx) error {
+	err := a.tx(ctx, func(tx pgx.Tx) error {
 		var parcels []string
 		var order *string
-		if err := tx.QueryRow(r.Context(), `update payments set status = 'paid', paid_at = now() where id = $1 and status = 'pending'
+		if err := tx.QueryRow(ctx, `update payments set status = 'paid', paid_at = now() where id = $1 and status = 'pending'
 			returning customer_id::text, parcel_ids::text[], order_id::text`, payID).Scan(&customer, &parcels, &order); err != nil {
 			return err
 		}
 		if len(parcels) > 0 {
-			if _, err := tx.Exec(r.Context(), `update parcels set paid = true, updated_at = now() where id = any($1::uuid[])`, parcels); err != nil {
+			if _, err := tx.Exec(ctx, `update parcels set paid = true, updated_at = now() where id = any($1::uuid[])`, parcels); err != nil {
 				return err
 			}
 		}
 		if order != nil {
-			if _, err := tx.Exec(r.Context(), `update orders set status = 'paid', updated_at = now() where id = $1`, *order); err != nil {
+			if _, err := tx.Exec(ctx, `update orders set status = 'paid', updated_at = now() where id = $1`, *order); err != nil {
 				return err
 			}
 		}
-		a.audit(r.Context(), tx, actor{}, "payment.qpay_paid", "payment", payID, nil)
+		a.audit(ctx, tx, actor{}, "payment.qpay_paid", "payment", payID, nil)
 		return nil
 	})
 	if err == pgx.ErrNoRows {
-		return ok(w, map[string]string{"status": "paid"})
+		return nil // аль хэдийн төлөгдсөн
 	}
 	if err != nil {
 		return err
 	}
 	a.sendPushTo([]string{customer}, "Төлбөр амжилттай", "Таны QPay төлбөр баталгаажлаа.", map[string]any{"type": "payment"})
-	return ok(w, map[string]string{"status": "paid"})
+	return nil
+}
+
+// checkQPay нь pending төлбөрийг QPay-ээс шалгаж, төлөгдсөн бол бүртгэнэ. Төлөвийг буцаана.
+func (a *App) checkQPay(ctx context.Context, payID string) (string, error) {
+	var invoice *string
+	var status string
+	if err := a.db.QueryRow(ctx, `select qpay_invoice_id, status::text from payments where id = $1`, payID).Scan(&invoice, &status); err != nil {
+		return "", errNotFound
+	}
+	if status != "pending" || invoice == nil {
+		return status, nil
+	}
+	paid, err := a.qpay.IsPaid(ctx, *invoice)
+	if err != nil {
+		slog.Error("qpay check", "err", err)
+		return "", errf(http.StatusBadGateway, "QPay шалгаж чадсангүй")
+	}
+	if !paid {
+		return "pending", nil
+	}
+	if err := a.markPaid(ctx, payID); err != nil {
+		return "", err
+	}
+	return "paid", nil
 }
 
 // ---------- Мэдэгдэл ----------

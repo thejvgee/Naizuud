@@ -124,6 +124,24 @@ func (a *App) Handler() http.Handler {
 	mux.HandleFunc("GET /admin/settings", staff(a.getSettings))
 	mux.HandleFunc("PUT /admin/settings", admin(a.saveSettings))
 
+	// Нийтийн (нэвтрэлтгүй)
+	mux.HandleFunc("GET /public/routes", a.wrap(a.publicRoutes))
+	mux.HandleFunc("GET /public/branches", a.wrap(a.publicBranches))
+	mux.HandleFunc("GET /public/company", a.wrap(a.publicCompany))
+
+	// Харилцагч (нэвтэрсэн)
+	mux.HandleFunc("GET /my/routes", any(a.myRoutes))
+	mux.HandleFunc("GET /my/parcels", any(a.myParcels))
+	mux.HandleFunc("POST /my/parcels", any(a.myRegisterParcel))
+	mux.HandleFunc("DELETE /my/parcels/{id}", any(a.myDeleteParcel))
+	mux.HandleFunc("GET /my/parcels/{id}/events", any(a.myParcelEvents))
+	mux.HandleFunc("GET /my/track/{code}", any(a.myTrack))
+	mux.HandleFunc("PUT /my/profile", any(a.myProfile))
+	mux.HandleFunc("POST /my/pay", any(a.myPay))
+	mux.HandleFunc("GET /my/payments/{id}", any(a.myPaymentStatus))
+	mux.HandleFunc("POST /my/push-token", any(a.myPushToken))
+	mux.HandleFunc("POST /dev/qpay/{id}/pay", any(a.devQPayPay))
+
 	// QPay webhook
 	mux.HandleFunc("GET /qpay/callback", a.wrap(a.qpayCallback))
 	mux.HandleFunc("POST /qpay/callback", a.wrap(a.qpayCallback))

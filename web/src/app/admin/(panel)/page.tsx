@@ -20,7 +20,7 @@ export default function Dashboard() {
       <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
         <Stat label="Нийт ачаа" value={s.parcels_total} />
         <Stat label="Салбарт ирж, авахыг хүлээж буй" value={s.waiting_pickup} tone="accent" />
-        <Stat label="Эзэнгүй ачаа" value={s.unowned} sub={<Link className="underline" href="/parcels?owner=none">Харах</Link>} />
+        <Stat label="Эзэнгүй ачаа" value={s.unowned} sub={<Link className="underline" href="/admin/parcels?owner=none">Харах</Link>} />
         <Stat label="Төлөгдөөгүй" value={money(s.unpaid_amount)} tone="accent" />
         <Stat label="Өнөөдрийн орлого" value={money(s.revenue_today)} tone="brand" />
         <Stat label="Энэ сарын орлого" value={money(s.revenue_month)} tone="brand" sub={`${s.orders_open} нээлттэй захиалга`} />
@@ -57,10 +57,10 @@ export default function Dashboard() {
           const counts = r.statuses.map((st) => s.by_status.find((b) => b.status_id === st.id)?.count ?? 0);
           const max = Math.max(1, ...counts);
           return (
-            <Card key={r.id} title={r.name} action={<Link href={`/parcels?route=${r.id}`} className="text-sm font-semibold text-brand dark:text-blue-300">Бүгд →</Link>}>
+            <Card key={r.id} title={r.name} action={<Link href={`/admin/parcels?route=${r.id}`} className="text-sm font-semibold text-brand dark:text-blue-300">Бүгд →</Link>}>
               <div className="grid gap-2">
                 {r.statuses.map((st, i) => (
-                  <Link key={st.id} href={`/parcels?route=${r.id}&status=${st.id}`} className="grid grid-cols-[minmax(0,1fr)_90px_32px] items-center gap-2 rounded-md text-sm hover:bg-muted">
+                  <Link key={st.id} href={`/admin/parcels?route=${r.id}&status=${st.id}`} className="grid grid-cols-[minmax(0,1fr)_90px_32px] items-center gap-2 rounded-md text-sm hover:bg-muted">
                     <span className="truncate">{st.name}</span>
                     <div className="h-2 rounded-full bg-muted"><div className={`h-2 rounded-full ${st.is_arrived ? "bg-accent" : "bg-brand/70 dark:bg-blue-400/70"}`} style={{ width: `${(counts[i] / max) * 100}%` }} /></div>
                     <b className="text-right">{counts[i]}</b>

@@ -21,7 +21,7 @@ export default function Login() {
         const r = await api.verifyOtp(phone, code);
         if (r.profile.role === "customer") throw new Error("Энэ дугаар ажилтны эрхгүй байна");
         token.set(r.token);
-        router.replace("/");
+        router.replace("/admin");
       }
     } catch (e) { setErr((e as Error).message); }
     finally { setBusy(false); }

@@ -445,3 +445,103 @@ export const mockApi: Api = {
     return delay(s);
   },
 };
+
+// ---------- Харилцагчийн вэб (туршилтын горим) ----------
+import type { SiteApi, TrackResult } from "./site-api";
+
+const meC = () => {
+  const t = typeof window === "undefined" ? null : localStorage.getItem("nz_ctoken");
+  const p = t?.startsWith("mock-c-") ? load().profiles.find((x) => x.id === t.slice(7)) : undefined;
+  if (!p) throw Object.assign(new Error("Нэвтрэх шаардлагатай"), { status: 401 });
+  return p;
+};
+
+export const mockSite: SiteApi = {
+  async requestOtp() { await delay(null); },
+  async verifyOtp(phone) {
+    const p = findOrCreateCustomer(phone);
+    save();
+    return delay({ token: "mock-c-" + p.id, profile: p });
+  },
+  async me() { return delay(meC()); },
+  async routes() { return delay(load().routes.filter((r) => r.active).map((r) => ({ ...r, warehouse_address: "" }))); },
+  async branches() { return delay(load().branches.filter((b) => b.active)); },
+  async company() { return delay(load().settings.company); },
+  async myRoutes() {
+    const me = meC();
+    return delay(load().routes.filter((r) => r.active).map((r) => ({ ...r, warehouse_address: r.warehouse_address.replaceAll("{code}", me.customer_code ?? "").replaceAll("{phone}", me.phone) })));
+  },
+  async myParcels() {
+    const me = meC();
+    return delay(load().parcels.filter((p) => p.customer_id === me.id).sort((a, b) => b.updated_at.localeCompare(a.updated_at)));
+  },
+  async myEvents(id) {
+    const me = meC();
+    const p = load().parcels.find((x) => x.id === id && x.customer_id === me.id);
+    return delay(p ? load().events.filter((e) => e.parcel_id === id).sort((a, b) => a.created_at.localeCompare(b.created_at)) : []);
+  },
+  async track(code) {
+    const me = meC();
+    const p = load().parcels.find((x) => x.track_code === normCode(code));
+    const r: TrackResult = !p ? { state: "not_found" } : p.customer_id === me.id ? { state: "mine", parcel: p } : !p.customer_id ? { state: "unclaimed", route_id: p.route_id } : { state: "not_found" };
+    return delay(r);
+  },
+  async register({ track_code, route_id, note }) {
+    const me = meC();
+    const d = load();
+    const code = normCode(track_code);
+    if (code.length < 6) throw new Error("Трак код буруу байна");
+    let p = d.parcels.find((x) => x.track_code === code);
+    if (p && p.customer_id && p.customer_id !== me.id) throw new Error("Энэ трак код өөр хэрэглэгч дээр бүртгэлтэй байна");
+    if (!p) {
+      const r = routeOf(route_id);
+      if (!r) throw new Error("Чиглэлээ сонгоно уу");
+      p = { id: uid(), track_code: code, customer_id: me.id, route_id: r.id, branch_id: me.branch_id, status_id: r.statuses[0].id, order_id: null, weight_kg: 0, length_cm: null, width_cm: null, height_cm: null, chargeable_kg: 0, price: 0, paid: false, note, created_at: now(), updated_at: now() };
+      d.parcels.push(p);
+      d.events.push({ id: d.events.length + 1, parcel_id: p.id, status_id: p.status_id, actor_id: me.id, note: "Харилцагч бүртгэсэн", created_at: now() });
+    } else {
+      p.customer_id = me.id;
+      if (note) p.note = note;
+    }
+    save();
+    return delay(p);
+  },
+  async remove(id) {
+    const me = meC();
+    const d = load();
+    const p = d.parcels.find((x) => x.id === id && x.customer_id === me.id);
+    if (!p || routeOf(p.route_id).statuses[0].id !== p.status_id || p.weight_kg) throw new Error("Агуулахад ирсэн ачааг устгах боломжгүй");
+    d.parcels = d.parcels.filter((x) => x.id !== id);
+    save();
+    await delay(null);
+  },
+  async saveProfile({ name, branch_id }) {
+    const me = meC();
+    me.name = name;
+    if (branch_id) me.branch_id = branch_id;
+    save();
+    return delay(me);
+  },
+  async pay(ids) {
+    const me = meC();
+    const d = load();
+    const ps = d.parcels.filter((p) => ids.includes(p.id) && p.customer_id === me.id && !p.paid);
+    const amount = ps.reduce((s, p) => s + p.price, 0);
+    if (!amount) throw new Error("Төлөх дүн алга");
+    const pay: Payment = { id: uid(), customer_id: me.id, amount, method: "qpay", status: "pending", qpay_invoice_id: "MOCK-" + Date.now(), parcel_ids: ps.map((p) => p.id), order_id: null, created_at: now(), paid_at: null };
+    d.payments.push(pay);
+    save();
+    return delay({ payment_id: pay.id, invoice_id: pay.qpay_invoice_id!, qr_text: "MOCK QPAY " + amount, amount, urls: [] });
+  },
+  async paymentStatus(id) { return delay(load().payments.find((p) => p.id === id)?.status ?? "failed"); },
+  async devPay(id) {
+    const d = load();
+    const pay = d.payments.find((p) => p.id === id);
+    if (pay && pay.status === "pending") {
+      pay.status = "paid"; pay.paid_at = now();
+      d.parcels.filter((p) => pay.parcel_ids.includes(p.id)).forEach((p) => { p.paid = true; p.updated_at = now(); });
+      save();
+    }
+    await delay(null);
+  },
+};

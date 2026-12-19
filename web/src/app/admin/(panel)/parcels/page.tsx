@@ -32,7 +32,7 @@ function Parcels() {
     if (q.route_id) p.set("route", q.route_id);
     if (q.status_id) p.set("status", q.status_id);
     if (q.owner) p.set("owner", q.owner);
-    router.replace("/parcels" + (p.size ? "?" + p : ""), { scroll: false });
+    router.replace("/admin/parcels" + (p.size ? "?" + p : ""), { scroll: false });
   }, [q.route_id, q.status_id, q.owner, router]);
 
   useEffect(() => {
