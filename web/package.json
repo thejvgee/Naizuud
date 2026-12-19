@@ -8,7 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "predev": "node scripts/copy-ocr.mjs",
-    "prebuild": "node scripts/copy-ocr.mjs"
+    "prebuild": "node scripts/copy-ocr.mjs && node scripts/app-config.mjs"
   },
   "dependencies": {
     "@tesseract.js-data/eng": "^1.0.0",

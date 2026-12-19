@@ -13,3 +13,7 @@
 /sw.js
   Cache-Control: no-cache
   Service-Worker-Allowed: /
+
+/app-config.json
+  Cache-Control: no-cache
+  Access-Control-Allow-Origin: *

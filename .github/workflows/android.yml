@@ -1,0 +1,41 @@
+name: Android APK
+
+# Гараар эсвэл mobile/ өөрчлөгдөхөд APK build хийж Artifacts-д байршуулна.
+# Repo → Settings → Secrets and variables → Actions → Variables дээр WEB_URL-ийг
+# (жишээ нь https://naizuud.<таны-нэр>.workers.dev) тавибал апп серверийн хаягаа тэндээс авна.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["mobile/**", ".github/workflows/android.yml"]
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: mobile/package-lock.json }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Install
+        working-directory: mobile
+        run: npm ci && npx tsc --noEmit
+      - name: Prebuild
+        working-directory: mobile
+        env: { EXPO_OFFLINE: "1", CI: "1" }
+        run: npx expo prebuild -p android --clean --no-install
+      - name: Build APK
+        working-directory: mobile/android
+        env:
+          NODE_ENV: production
+          EXPO_PUBLIC_WEB_URL: ${{ vars.WEB_URL }}
+          EXPO_PUBLIC_API_URL: ${{ vars.API_URL }}
+        run: ./gradlew assembleRelease -PreactNativeArchitectures=armeabi-v7a,arm64-v8a --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: naizuud-cargo-apk
+          path: mobile/android/app/build/outputs/apk/release/*.apk
+          retention-days: 30
