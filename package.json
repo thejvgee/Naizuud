@@ -1,0 +1,11 @@
+{
+  "name": "naizuud",
+  "private": true,
+  "description": "Найзууд Карго — Cloudflare build: веб (web/) статик файл болгож, wrangler-ээр байршуулна",
+  "scripts": {
+    "build": "cd web && npm ci && npm run build"
+  },
+  "devDependencies": {
+    "wrangler": "^4"
+  }
+}
