@@ -58,13 +58,15 @@ type Config struct {
 }
 
 func LoadConfig() Config {
+	site := strings.TrimRight(env("SITE_URL", "http://localhost:3000"), "/")
 	return Config{
-		Env:               env("APP_ENV", "dev"),
-		Addr:              env("ADDR", ":8080"),
-		DatabaseURL:       env("DATABASE_URL", ""),
-		JWTSecret:         env("JWT_SECRET", ""),
-		CORSOrigins:       strings.Split(env("CORS_ORIGINS", "http://localhost:3000"), ","),
-		PublicURL:         strings.TrimRight(env("PUBLIC_URL", "http://localhost:8080"), "/"),
+		Env:         env("APP_ENV", "dev"),
+		Addr:        env("ADDR", ":8080"),
+		DatabaseURL: env("DATABASE_URL", ""),
+		JWTSecret:   env("JWT_SECRET", ""),
+		CORSOrigins: strings.Split(env("CORS_ORIGINS", site), ","),
+		// Render.com нь RENDER_EXTERNAL_URL-ийг өөрөө өгдөг тул PUBLIC_URL-ийг заавал бөглөх шаардлагагүй.
+		PublicURL:         strings.TrimRight(env("PUBLIC_URL", env("RENDER_EXTERNAL_URL", "http://localhost:8080")), "/"),
 		BootstrapPassword: env("BOOTSTRAP_ADMIN_PASSWORD", ""),
 		AlertWebhook:      env("ALERT_WEBHOOK_URL", ""),
 		RateLimit:         env("RATE_LIMIT", "on") != "off",
@@ -75,7 +77,7 @@ func LoadConfig() Config {
 		MessengerSecret:   env("MESSENGER_APP_SECRET", ""),
 		MessengerToken:    env("MESSENGER_PAGE_TOKEN", ""),
 		MessengerGraph:    strings.TrimRight(env("MESSENGER_GRAPH_URL", "https://graph.facebook.com/v21.0"), "/"),
-		SiteURL:           strings.TrimRight(env("SITE_URL", "http://localhost:3000"), "/"),
+		SiteURL:           site,
 		SMSProvider:       env("SMS_PROVIDER", "console"),
 		SMSURL:            env("SMS_URL", ""),
 		SMSMethod:         strings.ToUpper(env("SMS_METHOD", "GET")),

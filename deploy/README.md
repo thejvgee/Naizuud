@@ -10,21 +10,20 @@
 SQL Editor → дараалуулж **Run**:
 `supabase/migrations/0001_init.sql` → `0002_otp_limits.sql` → `0003_operations.sql` → `0004_complete.sql` → `supabase/seed.sql`
 
-Migration бүр давтаж ажиллуулсан ч алдаа гаргахгүй (idempotent).
+Зөвхөн хоосон өгөгдлийн сан дээр **нэг удаа** ажиллуулна (`0001` дахин ажиллуулбал `type already exists` алдаа гарна).
 
 Холболтын мөр: Supabase → **Connect** → **Session pooler** (5432 порт, IPv4). Direct connection нь IPv6 тул Render-ээс холбогдохгүй.
 
 ## 2a. API → Render (үнэгүй)
 1. https://dashboard.render.com → **New** → **Blueprint** → `thejvgee/Naizuud` (репо дахь `render.yaml`-ийг уншина).
-2. Render асуух утгуудыг **өөрөө** бөглөнө (чатад бүү бичээрэй):
-   - `DATABASE_URL`: Supabase Session pooler мөр
-   - `CORS_ORIGINS`: вэбийн хаяг, жишээ нь `https://naizuud.<таны-нэр>.workers.dev`
-   - `SITE_URL`: мөн вэбийн хаяг
-   - `PUBLIC_URL`: Render-ийн өгсөн хаяг, жишээ нь `https://naizuud-api.onrender.com`
-   - `BOOTSTRAP_ADMIN_PASSWORD`: хоосон орхивол анхны нууц үг `admin`
-   - `VAPID_*`: хөтчийн push хэрэгтэй бол `go run ./cmd/server -gen-vapid`-ээр үүсгэнэ
-   - `ALERT_WEBHOOK_URL`: алдааны мэдэгдэл авах Discord/Slack webhook (заавал биш)
-3. `JWT_SECRET` автоматаар үүснэ. Шалгах: `https://naizuud-api.onrender.com/health` → `{"status":"ok"}`
+2. Render хоёрхон утга асууна, **өөрөө** бөглөнө (чатад бүү бичээрэй):
+   - `DATABASE_URL`: Supabase → **Connect** → **Session pooler** URI, `[YOUR-PASSWORD]`-ийн оронд DB нууц үг
+     (мартсан бол Supabase → Project Settings → Database → **Reset database password**)
+   - `SITE_URL`: вэбийн хаяг, жишээ нь `https://naizuud.<таны-нэр>.workers.dev`
+3. Бусад нь автомат: `JWT_SECRET` үүснэ, `PUBLIC_URL` = Render-ийн хаяг, `CORS_ORIGINS` = `SITE_URL`, хөтчийн push түлхүүр DB-д нэг удаа үүснэ.
+   Бүс нь **Frankfurt** — Supabase (Ирланд)-тай ойр тул асуулга бүр хурдан.
+4. Шалгах: `https://naizuud-api.onrender.com/health` → `{"status":"ok"}`, `/health/db` → `{"conns":…}`
+5. Нэмэлт утгууд (Render → Environment): `BOOTSTRAP_ADMIN_PASSWORD` (хоосон бол анхны нууц үг `admin`), `ALERT_WEBHOOK_URL`, `SMS_*`, `QPAY_*`, `EBARIMT_*`, `EXPO_ACCESS_TOKEN`.
 
 Үнэгүй багц 15 минут хүсэлтгүй бол унтдаг. Доорх Worker 10 минут тутам сэрээдэг тул бараг унтахгүй (сард ~744 цаг, үнэгүй хязгаар 750 цаг). Тогтвортой ажиллуулах бол Render **Starter** ($7/сар) эсвэл VPS.
 
@@ -38,16 +37,14 @@ docker compose up -d --build            # api + cloudflared + өдөр тутм�
 Cloudflare → Zero Trust → Networks → Tunnels → Create → Public Hostname `api.<домэйн>` → Service `HTTP api:8080`.
 
 ## 3. Веб → Cloudflare Workers
-Одоо ажиллаж байгаа Worker build (`npm ci && npm run build`, `npx wrangler deploy`) хэвээр. Worker → **Settings**:
+Одоо ажиллаж байгаа Worker build (`npm ci && npm run build`, `npx wrangler deploy`) хэвээр.
+API-ийн хаяг тодорхой болмогц репод хоёр газар бичээд push хийнэ (хаяг нь нууц биш):
+- `web/.env.production`: `NEXT_PUBLIC_API_MODE=http` ба `NEXT_PUBLIC_API_URL=https://naizuud-api.onrender.com`
+  → вэб бодит өгөгдөлд шилжиж, `app-config.json`-оор утасны апп хаягаа автоматаар олно.
+- `wrangler.jsonc` → `"vars": { "API_URL": "https://naizuud-api.onrender.com" }` → 10 минутын сэрүүлэг.
 
-| Нэр | Утга | Хаана |
-|---|---|---|
-| `NEXT_PUBLIC_API_MODE` | `http` | **Build** → Variables (бодит өгөгдөлд шилжүүлнэ) |
-| `NEXT_PUBLIC_API_URL` | `https://naizuud-api.onrender.com` | **Build** → Variables |
-| `API_URL` | мөн адил | **Variables and Secrets** (10 минутын сэрүүлэг) |
-| `ALERT_WEBHOOK_URL` | webhook | **Variables and Secrets**, заавал биш |
-
-Build variable өөрчилсний дараа **Retry build** эсвэл шинэ push хийнэ.
+Эсвэл Cloudflare-ийн самбараас: `NEXT_PUBLIC_*` → Worker → Settings → **Build** → Variables; `API_URL` → **Variables and Secrets**
+(`keep_vars: true` тул deploy бүрт устахгүй). Өөрчилсний дараа **Retry build**.
 
 ## 4. Эхний нэвтрэлт
 `https://<вэб>/admin/login` → нэвтрэх нэр **admin**, нууц үг **admin** (эсвэл `BOOTSTRAP_ADMIN_PASSWORD`).

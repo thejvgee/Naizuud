@@ -42,6 +42,13 @@ func New(ctx context.Context, cfg Config) (*App, error) {
 	if err := db.Ping(ctx); err != nil {
 		return nil, fmt.Errorf("өгөгдлийн сантай холбогдсонгүй: %w", err)
 	}
+	if cfg.VAPIDPublic == "" || cfg.VAPIDPrivate == "" {
+		if pub, priv, err := loadOrCreateVAPID(ctx, db); err != nil {
+			slog.Warn("Web push түлхүүр бэлтгэж чадсангүй — хөтчийн мэдэгдэл унтраастай", "err", err)
+		} else {
+			cfg.VAPIDPublic, cfg.VAPIDPrivate = pub, priv
+		}
+	}
 	a := &App{cfg: cfg, db: db, sms: newSMS(cfg), push: newPush(cfg), qpay: newQPay(cfg), ebarimt: newEbarimt(cfg), limiter: newRateLimiter()}
 	if err := a.bootstrap(ctx); err != nil {
 		return nil, err

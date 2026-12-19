@@ -1,10 +1,15 @@
-# Render.com Blueprint — Go API (үнэгүй багц, Сингапур).
-# Render → New → Blueprint → thejvgee/Naizuud. "sync: false" утгуудыг Render-ийн цонхонд өөрөө бөглөнө (чатад бүү бичээрэй).
+# Render.com Blueprint — Go API (үнэгүй багц).
+# Render → New → Blueprint → thejvgee/Naizuud. "sync: false" утгуудыг Render-ийн цонхонд өөрөө бөглөнө (чатад бүү бичээрэй):
+#   DATABASE_URL = Supabase → Connect → Session pooler URI (нууц үгтэй нь)
+#   SITE_URL     = вэбийн хаяг (https://....workers.dev эсвэл өөрийн домэйн)
+# Бүс: Supabase төсөл eu-west-1 (Ирланд) тул API-г Frankfurt-д байрлуулна — SQL асуулга бүр хурдан.
+# PUBLIC_URL нь RENDER_EXTERNAL_URL-ээс, CORS_ORIGINS нь SITE_URL-ээс, Web Push түлхүүр DB-ээс автоматаар авна.
+# Нэмэлтээр (дараа нь Environment хэсэгт): BOOTSTRAP_ADMIN_PASSWORD, ALERT_WEBHOOK_URL, SMS_*, QPAY_*, EBARIMT_*, EXPO_ACCESS_TOKEN.
 services:
   - type: web
     name: naizuud-api
     runtime: docker
-    region: singapore
+    region: frankfurt
     plan: free
     rootDir: api
     dockerfilePath: ./Dockerfile
@@ -24,19 +29,7 @@ services:
         generateValue: true
       - key: DATABASE_URL
         sync: false
-      - key: CORS_ORIGINS
-        sync: false
       - key: SITE_URL
-        sync: false
-      - key: PUBLIC_URL
-        sync: false
-      - key: BOOTSTRAP_ADMIN_PASSWORD
         sync: false
       - key: SMS_PROVIDER
         value: console
-      - key: VAPID_PUBLIC_KEY
-        sync: false
-      - key: VAPID_PRIVATE_KEY
-        sync: false
-      - key: ALERT_WEBHOOK_URL
-        sync: false

@@ -13,6 +13,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -22,6 +23,8 @@ import (
 	"time"
 
 	webpush "github.com/SherClockHolmes/webpush-go"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // ================= Алдааны дохио (webhook) =================
@@ -409,4 +412,42 @@ func (a *App) botPrices(ctx context.Context) string {
 // allowKey нь дурын түлхүүрээр хүсэлтийн хязгаар шалгана.
 func (a *App) allowKey(key string, perMin, burst float64) bool {
 	return a.limiter.allow(key, perMin, burst, time.Now())
+}
+
+// loadOrCreateVAPID: VAPID_* орчны хувьсагч өгөөгүй бол Web Push-ийн түлхүүрийг нэг удаа үүсгэж settings хүснэгтэд хадгална.
+// Түлхүүр /admin/settings-ээр гадагш гардаггүй (loadSettings зөвхөн мэдэгдэж буй түлхүүрүүдийг уншина).
+func loadOrCreateVAPID(ctx context.Context, db *pgxpool.Pool) (string, string, error) {
+	type keys struct {
+		Public  string `json:"public"`
+		Private string `json:"private"`
+	}
+	read := func() (keys, error) {
+		var k keys
+		var raw []byte
+		err := db.QueryRow(ctx, `select value from settings where key = 'vapid_keys'`).Scan(&raw)
+		if err == nil {
+			err = json.Unmarshal(raw, &k)
+		}
+		return k, err
+	}
+	k, err := read()
+	if err == nil && k.Public != "" && k.Private != "" {
+		return k.Public, k.Private, nil
+	}
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return "", "", err
+	}
+	priv, pub, err := webpush.GenerateVAPIDKeys()
+	if err != nil {
+		return "", "", err
+	}
+	b, _ := json.Marshal(keys{Public: pub, Private: priv})
+	if _, err := db.Exec(ctx, `insert into settings (key, value) values ('vapid_keys', $1::jsonb) on conflict (key) do nothing`, string(b)); err != nil {
+		return "", "", err
+	}
+	// Хоёр инстанц зэрэг асвал эхэлж бичсэнийх нь хэрэглэгдэнэ.
+	if k, err = read(); err != nil {
+		return "", "", err
+	}
+	return k.Public, k.Private, nil
 }
