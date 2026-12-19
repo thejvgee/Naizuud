@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"net/http"
 	"strings"
 
@@ -156,34 +157,34 @@ func (a *App) createPayment(w http.ResponseWriter, r *http.Request) error {
 	if err := readJSON(r, &in); err != nil {
 		return err
 	}
-	if !contains([]string{"cash", "transfer", "qpay"}, in.Method) || in.Amount <= 0 {
+	if !contains([]string{"cash", "transfer", "qpay", "wallet"}, in.Method) || in.Amount <= 0 {
 		return errf(http.StatusBadRequest, "Төлбөрийн мэдээлэл буруу")
 	}
 	if in.ParcelIDs == nil {
 		in.ParcelIDs = []string{}
 	}
 	ac := actorOf(r)
+	if in.Method == "wallet" {
+		p, err := a.payFromWallet(r.Context(), in.CustomerID, in.ParcelIDs, branchScope(ac), ac)
+		if err != nil {
+			return err
+		}
+		return ok(w, p)
+	}
 	var out Payment
 	err := a.tx(r.Context(), func(tx pgx.Tx) error {
-		// Ачааны нийт дүнг серверт шалгана.
+		// Ачааны нийт дүнг (хадгалалтын төлбөр орсон) серверт тооцож шалгана.
+		var items []payItem
 		if len(in.ParcelIDs) > 0 {
-			var sum float64
-			var n int
-			cond, args := `id = any($1::uuid[]) and customer_id = $2 and not paid`, []any{in.ParcelIDs, in.CustomerID}
-			if b := branchScope(ac); b != nil {
-				cond += ` and branch_id = $3`
-				args = append(args, *b)
-			}
-			if err := tx.QueryRow(r.Context(), `select coalesce(sum(price),0)::float8, count(*) from parcels where `+cond, args...).Scan(&sum, &n); err != nil {
+			var total float64
+			var err error
+			if items, total, err = a.parcelCharges(r.Context(), tx, in.ParcelIDs, in.CustomerID, branchScope(ac)); err != nil {
 				return err
 			}
-			if n != len(in.ParcelIDs) {
-				return errf(http.StatusBadRequest, "Зарим ачаа олдсонгүй эсвэл аль хэдийн төлөгдсөн")
+			if math.Abs(total-in.Amount) > 0.5 {
+				return errf(http.StatusBadRequest, fmt.Sprintf("Дүн таарахгүй: нийт дүн %.0f₮", total))
 			}
-			if sum != in.Amount {
-				return errf(http.StatusBadRequest, fmt.Sprintf("Дүн таарахгүй: ачааны нийт дүн %.0f₮", sum))
-			}
-			if _, err := tx.Exec(r.Context(), `update parcels set paid = true, updated_at = now() where id = any($1::uuid[])`, in.ParcelIDs); err != nil {
+			if err := applyPaidItems(r.Context(), tx, items); err != nil {
 				return err
 			}
 		}
@@ -192,9 +193,13 @@ func (a *App) createPayment(w http.ResponseWriter, r *http.Request) error {
 				return err
 			}
 		}
-		rows, _ := tx.Query(r.Context(), `insert into payments (customer_id, amount, method, status, parcel_ids, order_id, created_by, paid_at)
-			values ($1, $2, $3::payment_method, 'paid', $4::uuid[], $5, $6, now()) returning `+paymentCols,
-			in.CustomerID, in.Amount, in.Method, in.ParcelIDs, in.OrderID, ac.ID)
+		if items == nil {
+			items = []payItem{}
+		}
+		ib, _ := json.Marshal(items)
+		rows, _ := tx.Query(r.Context(), `insert into payments (customer_id, amount, method, status, parcel_ids, order_id, created_by, paid_at, items)
+			values ($1, $2, $3::payment_method, 'paid', $4::uuid[], $5, $6, now(), $7) returning `+paymentCols,
+			in.CustomerID, in.Amount, in.Method, in.ParcelIDs, in.OrderID, ac.ID, string(ib))
 		p, err := pgx.CollectOneRow(rows, pgx.RowToStructByPos[Payment])
 		if err != nil {
 			return err
@@ -206,12 +211,30 @@ func (a *App) createPayment(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	a.afterPaid(out.ID, out.CustomerID)
 	return ok(w, out)
+}
+
+func (a *App) adminPayWallet(w http.ResponseWriter, r *http.Request) error {
+	var in struct {
+		CustomerID string   `json:"customer_id"`
+		ParcelIDs  []string `json:"parcel_ids"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		return err
+	}
+	ac := actorOf(r)
+	p, err := a.payFromWallet(r.Context(), in.CustomerID, in.ParcelIDs, branchScope(ac), ac)
+	if err != nil {
+		return err
+	}
+	return ok(w, p)
 }
 
 // createQPayInvoice нь ачаа эсвэл захиалгын төлбөрийн QPay нэхэмжлэл үүсгэнэ.
 func (a *App) createQPayInvoice(r *http.Request, customerID string, parcelIDs []string, orderID *string) (*Payment, *QPayInvoice, error) {
 	var amount float64
+	items := []payItem{}
 	desc := "Найзууд Карго"
 	if orderID != nil {
 		if err := a.db.QueryRow(r.Context(), `select coalesce(total_mnt,0)::float8 from orders where id = $1 and customer_id = $2 and status = 'quoted'`,
@@ -220,15 +243,11 @@ func (a *App) createQPayInvoice(r *http.Request, customerID string, parcelIDs []
 		}
 		desc += " захиалга"
 	} else {
-		var n int
-		if err := a.db.QueryRow(r.Context(), `select coalesce(sum(price),0)::float8, count(*) from parcels where id = any($1::uuid[]) and customer_id = $2 and not paid`,
-			parcelIDs, customerID).Scan(&amount, &n); err != nil {
+		var err error
+		if items, amount, err = a.parcelCharges(r.Context(), a.db, parcelIDs, customerID, nil); err != nil {
 			return nil, nil, err
 		}
-		if n != len(parcelIDs) {
-			return nil, nil, errf(http.StatusBadRequest, "Зарим ачаа олдсонгүй эсвэл төлөгдсөн")
-		}
-		desc += fmt.Sprintf(" %d ачаа", n)
+		desc += fmt.Sprintf(" %d ачаа", len(items))
 	}
 	if amount <= 0 {
 		return nil, nil, errf(http.StatusBadRequest, "Төлөх дүн алга")
@@ -237,8 +256,9 @@ func (a *App) createQPayInvoice(r *http.Request, customerID string, parcelIDs []
 		parcelIDs = []string{}
 	}
 	var payID string
-	if err := a.db.QueryRow(r.Context(), `insert into payments (customer_id, amount, method, status, parcel_ids, order_id)
-		values ($1, $2, 'qpay', 'pending', $3::uuid[], $4) returning id::text`, customerID, amount, parcelIDs, orderID).Scan(&payID); err != nil {
+	ib, _ := json.Marshal(items)
+	if err := a.db.QueryRow(r.Context(), `insert into payments (customer_id, amount, method, status, parcel_ids, order_id, items)
+		values ($1, $2, 'qpay', 'pending', $3::uuid[], $4, $5) returning id::text`, customerID, amount, parcelIDs, orderID, string(ib)).Scan(&payID); err != nil {
 		return nil, nil, err
 	}
 	inv, err := a.qpay.CreateInvoice(r.Context(), payID, customerID, desc, amount, a.cfg.PublicURL+"/qpay/callback?payment_id="+payID)
@@ -282,11 +302,18 @@ func (a *App) markPaid(ctx context.Context, payID string) error {
 	err := a.tx(ctx, func(tx pgx.Tx) error {
 		var parcels []string
 		var order *string
+		var itemsJSON []byte
 		if err := tx.QueryRow(ctx, `update payments set status = 'paid', paid_at = now() where id = $1 and status = 'pending'
-			returning customer_id::text, parcel_ids::text[], order_id::text`, payID).Scan(&customer, &parcels, &order); err != nil {
+			returning customer_id::text, parcel_ids::text[], order_id::text, items`, payID).Scan(&customer, &parcels, &order, &itemsJSON); err != nil {
 			return err
 		}
-		if len(parcels) > 0 {
+		var items []payItem
+		_ = json.Unmarshal(itemsJSON, &items)
+		if len(items) > 0 {
+			if err := applyPaidItems(ctx, tx, items); err != nil {
+				return err
+			}
+		} else if len(parcels) > 0 {
 			if _, err := tx.Exec(ctx, `update parcels set paid = true, updated_at = now() where id = any($1::uuid[])`, parcels); err != nil {
 				return err
 			}
@@ -306,6 +333,7 @@ func (a *App) markPaid(ctx context.Context, payID string) error {
 		return err
 	}
 	a.sendPushTo([]string{customer}, "Төлбөр амжилттай", "Таны QPay төлбөр баталгаажлаа.", map[string]any{"type": "payment"})
+	a.afterPaid(payID, customer)
 	return nil
 }
 

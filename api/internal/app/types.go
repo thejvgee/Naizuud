@@ -60,33 +60,42 @@ type Profile struct {
 	BranchID     *string   `json:"branch_id"`
 	Active       bool      `json:"active"`
 	CreatedAt    time.Time `json:"created_at"`
+	Balance      float64   `json:"balance"`
 }
 
-const profileCols = `id::text, phone, name, role::text, customer_code, branch_id::text, active, created_at`
+const profileCols = `id::text, phone, name, role::text, customer_code, branch_id::text, active, created_at, balance::float8`
 
 type Parcel struct {
-	ID           string    `json:"id"`
-	TrackCode    string    `json:"track_code"`
-	CustomerID   *string   `json:"customer_id"`
-	RouteID      string    `json:"route_id"`
-	BranchID     *string   `json:"branch_id"`
-	StatusID     string    `json:"status_id"`
-	OrderID      *string   `json:"order_id"`
-	WeightKg     float64   `json:"weight_kg"`
-	LengthCm     *float64  `json:"length_cm"`
-	WidthCm      *float64  `json:"width_cm"`
-	HeightCm     *float64  `json:"height_cm"`
-	ChargeableKg float64   `json:"chargeable_kg"`
-	Price        float64   `json:"price"`
-	Paid         bool      `json:"paid"`
-	Note         string    `json:"note"`
-	CreatedAt    time.Time `json:"created_at"`
-	UpdatedAt    time.Time `json:"updated_at"`
+	ID           string     `json:"id"`
+	TrackCode    string     `json:"track_code"`
+	CustomerID   *string    `json:"customer_id"`
+	RouteID      string     `json:"route_id"`
+	BranchID     *string    `json:"branch_id"`
+	StatusID     string     `json:"status_id"`
+	OrderID      *string    `json:"order_id"`
+	WeightKg     float64    `json:"weight_kg"`
+	LengthCm     *float64   `json:"length_cm"`
+	WidthCm      *float64   `json:"width_cm"`
+	HeightCm     *float64   `json:"height_cm"`
+	ChargeableKg float64    `json:"chargeable_kg"`
+	Price        float64    `json:"price"`
+	Paid         bool       `json:"paid"`
+	Note         string     `json:"note"`
+	CreatedAt    time.Time  `json:"created_at"`
+	UpdatedAt    time.Time  `json:"updated_at"`
+	ShipmentID   *string    `json:"shipment_id"`
+	Shelf        string     `json:"shelf"`
+	ArrivedAt    *time.Time `json:"arrived_at"`
+	StoragePaid  float64    `json:"storage_paid"`
+	// Тооцоолсон (өгөгдлийн санд хадгалагдахгүй)
+	StorageFee   float64 `json:"storage_fee" db:"-"`
+	ShipmentCode *string `json:"shipment_code" db:"-"`
+	ShipmentETA  *string `json:"shipment_eta" db:"-"`
 }
 
 const parcelCols = `id::text, track_code, customer_id::text, route_id::text, branch_id::text, status_id::text, order_id::text,
 	weight_kg::float8, length_cm::float8, width_cm::float8, height_cm::float8, chargeable_kg::float8, price::float8,
-	paid, note, created_at, updated_at`
+	paid, note, created_at, updated_at, shipment_id::text, shelf, arrived_at, storage_paid::float8`
 
 type ParcelEvent struct {
 	ID        int64     `json:"id"`
@@ -135,10 +144,15 @@ type Payment struct {
 	OrderID       *string    `json:"order_id"`
 	CreatedAt     time.Time  `json:"created_at"`
 	PaidAt        *time.Time `json:"paid_at"`
+	EbarimtStatus string     `json:"ebarimt_status"`
+	EbarimtID     *string    `json:"ebarimt_id"`
+	EbarimtLotto  *string    `json:"ebarimt_lottery"`
+	EbarimtQR     *string    `json:"ebarimt_qr"`
+	EbarimtError  *string    `json:"ebarimt_error"`
 }
 
 const paymentCols = `id::text, customer_id::text, amount::float8, method::text, status::text, qpay_invoice_id,
-	parcel_ids::text[], order_id::text, created_at, paid_at`
+	parcel_ids::text[], order_id::text, created_at, paid_at, ebarimt_status, ebarimt_id, ebarimt_lottery, ebarimt_qr, ebarimt_error`
 
 type Notification struct {
 	ID        string    `json:"id"`
@@ -168,6 +182,14 @@ type Settings struct {
 		Phone    string `json:"phone"`
 		Facebook string `json:"facebook"`
 	} `json:"company"`
+	Ops OpsSettings `json:"ops"`
+}
+
+type OpsSettings struct {
+	StorageFreeDays  int     `json:"storage_free_days"`
+	StorageFeePerDay float64 `json:"storage_fee_per_day"`
+	DeliveryFee      float64 `json:"delivery_fee"`
+	ReferralBonus    float64 `json:"referral_bonus"`
 }
 
 type ParcelInput struct {
@@ -179,5 +201,8 @@ type ParcelInput struct {
 	WidthCm       *float64 `json:"width_cm"`
 	HeightCm      *float64 `json:"height_cm"`
 	CustomerPhone string   `json:"customer_phone"`
+	CustomerCode  string   `json:"customer_code"`
+	ShipmentCode  string   `json:"shipment_code"`
+	Shelf         string   `json:"shelf"`
 	Note          string   `json:"note"`
 }

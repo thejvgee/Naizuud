@@ -12,11 +12,12 @@ import (
 )
 
 type App struct {
-	cfg  Config
-	db   *pgxpool.Pool
-	sms  SMSSender
-	push PushSender
-	qpay QPayClient
+	cfg     Config
+	db      *pgxpool.Pool
+	sms     SMSSender
+	push    PushSender
+	qpay    QPayClient
+	ebarimt Ebarimt
 }
 
 func New(ctx context.Context, cfg Config) (*App, error) {
@@ -39,7 +40,7 @@ func New(ctx context.Context, cfg Config) (*App, error) {
 	if err := db.Ping(ctx); err != nil {
 		return nil, fmt.Errorf("өгөгдлийн сантай холбогдсонгүй: %w", err)
 	}
-	a := &App{cfg: cfg, db: db, sms: newSMS(cfg), push: newPush(cfg), qpay: newQPay(cfg)}
+	a := &App{cfg: cfg, db: db, sms: newSMS(cfg), push: newPush(cfg), qpay: newQPay(cfg), ebarimt: newEbarimt(cfg)}
 	if err := a.bootstrap(ctx); err != nil {
 		return nil, err
 	}
@@ -120,6 +121,37 @@ func (a *App) Handler() http.Handler {
 	mux.HandleFunc("GET /admin/notifications", admin(a.listNotifications))
 	mux.HandleFunc("POST /admin/notifications", admin(a.sendNotification))
 
+	mux.HandleFunc("POST /admin/payments/{id}/ebarimt", staff(a.retryEbarimt))
+	mux.HandleFunc("POST /admin/payments/wallet", staff(a.adminPayWallet))
+
+	// Ачилт
+	mux.HandleFunc("GET /admin/shipments", staff(a.listShipments))
+	mux.HandleFunc("POST /admin/shipments", staff(a.saveShipment))
+	mux.HandleFunc("GET /admin/shipments/{id}", staff(a.getShipment))
+	mux.HandleFunc("PUT /admin/shipments/{id}", staff(a.saveShipment))
+	mux.HandleFunc("POST /admin/shipments/{id}/parcels", staff(a.shipmentParcels))
+	mux.HandleFunc("POST /admin/shipments/{id}/bills", admin(a.addPartnerBill))
+	mux.HandleFunc("DELETE /admin/shipments/{id}/bills/{bill}", admin(a.deletePartnerBill))
+	mux.HandleFunc("GET /admin/reports/shipments", admin(a.shipmentReport))
+
+	// Тавиур, зураг, ачаа авах QR
+	mux.HandleFunc("GET /admin/shelf-suggest", staff(a.shelfSuggest))
+	mux.HandleFunc("GET /admin/parcels/{id}/photos", staff(a.adminPhotos))
+	mux.HandleFunc("POST /admin/parcels/{id}/photos", staff(a.adminUploadPhoto))
+	mux.HandleFunc("DELETE /admin/parcels/{id}/photos/{photo}", staff(a.adminDeletePhoto))
+	mux.HandleFunc("POST /admin/pickup/resolve", staff(a.resolvePickup))
+
+	// Түрийвч, хүргэлт, гомдол, түнш
+	mux.HandleFunc("GET /admin/customers/{id}/wallet", staff(a.adminWallet))
+	mux.HandleFunc("POST /admin/customers/{id}/wallet", admin(a.adminWalletAdjust))
+	mux.HandleFunc("GET /admin/deliveries", staff(a.listDeliveries))
+	mux.HandleFunc("PATCH /admin/deliveries/{id}", staff(a.updateDelivery))
+	mux.HandleFunc("GET /admin/claims", staff(a.listClaims))
+	mux.HandleFunc("PATCH /admin/claims/{id}", admin(a.updateClaim))
+	mux.HandleFunc("GET /admin/partners", admin(a.listPartners))
+	mux.HandleFunc("POST /admin/partners", admin(a.savePartner))
+	mux.HandleFunc("PUT /admin/partners/{id}", admin(a.savePartner))
+
 	mux.HandleFunc("GET /admin/audit", admin(a.listAudit))
 	mux.HandleFunc("GET /admin/settings", staff(a.getSettings))
 	mux.HandleFunc("PUT /admin/settings", admin(a.saveSettings))
@@ -141,6 +173,24 @@ func (a *App) Handler() http.Handler {
 	mux.HandleFunc("GET /my/payments/{id}", any(a.myPaymentStatus))
 	mux.HandleFunc("POST /my/push-token", any(a.myPushToken))
 	mux.HandleFunc("POST /dev/qpay/{id}/pay", any(a.devQPayPay))
+	mux.HandleFunc("GET /my/payments", any(a.myPayments))
+	mux.HandleFunc("POST /my/pay-wallet", any(a.myPayWallet))
+	mux.HandleFunc("GET /my/wallet", any(a.myWallet))
+	mux.HandleFunc("GET /my/parcels/{id}/photos", any(a.myPhotos))
+	mux.HandleFunc("GET /my/pickup-token", any(a.myPickupToken))
+	mux.HandleFunc("GET /my/deliveries", any(a.myDeliveries))
+	mux.HandleFunc("POST /my/deliveries", any(a.myRequestDelivery))
+	mux.HandleFunc("POST /my/deliveries/{id}/cancel", any(a.myCancelDelivery))
+	mux.HandleFunc("GET /my/claims", any(a.myClaims))
+	mux.HandleFunc("POST /my/claims", any(a.myCreateClaim))
+
+	// Зураг (гарын үсэгтэй URL)
+	mux.HandleFunc("GET /photos/{id}", a.wrap(a.servePhoto))
+
+	// Хятадын түнш (X-Api-Key)
+	mux.HandleFunc("POST /partner/v1/parcels", a.partnerAuth(a.partnerImport))
+	mux.HandleFunc("GET /partner/v1/parcels", a.partnerAuth(a.partnerParcels))
+	mux.HandleFunc("POST /partner/v1/parcels/{code}/photo", a.partnerAuth(a.partnerPhoto))
 
 	// QPay webhook
 	mux.HandleFunc("GET /qpay/callback", a.wrap(a.qpayCallback))

@@ -332,7 +332,7 @@ func (a *App) saveProfile(w http.ResponseWriter, r *http.Request) error {
 // ---------- Тохиргоо ----------
 
 func (a *App) loadSettings(ctx context.Context) (*Settings, error) {
-	s := &Settings{FxRates: map[string]float64{}}
+	s := &Settings{FxRates: map[string]float64{}, Ops: OpsSettings{StorageFreeDays: 14, StorageFeePerDay: 500, DeliveryFee: 5000, ReferralBonus: 2000}}
 	rows, err := a.db.Query(ctx, `select key, value from settings`)
 	if err != nil {
 		return nil, err
@@ -351,6 +351,8 @@ func (a *App) loadSettings(ctx context.Context) (*Settings, error) {
 			_ = json.Unmarshal(v, &s.OrderServiceFeePct)
 		case "company":
 			_ = json.Unmarshal(v, &s.Company)
+		case "ops":
+			_ = json.Unmarshal(v, &s.Ops)
 		}
 	}
 	return s, rows.Err()
@@ -370,7 +372,7 @@ func (a *App) saveSettings(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	err := a.tx(r.Context(), func(tx pgx.Tx) error {
-		for k, v := range map[string]any{"fx_rates": s.FxRates, "order_service_fee_pct": s.OrderServiceFeePct, "company": s.Company} {
+		for k, v := range map[string]any{"fx_rates": s.FxRates, "order_service_fee_pct": s.OrderServiceFeePct, "company": s.Company, "ops": s.Ops} {
 			b, _ := json.Marshal(v)
 			if _, err := tx.Exec(r.Context(), `insert into settings (key, value) values ($1, $2) on conflict (key) do update set value = excluded.value`, k, string(b)); err != nil {
 				return err

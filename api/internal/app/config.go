@@ -34,6 +34,15 @@ type Config struct {
 	QPayInvoice  string // invoice_code
 
 	ExpoAccessToken string // заавал биш
+
+	// И-баримт (PosAPI 3.0)
+	EbarimtURL      string
+	EbarimtTIN      string
+	EbarimtPosNo    string
+	EbarimtBranchNo string
+	EbarimtDistrict string
+	EbarimtClass    string // бүтээгдэхүүн, үйлчилгээний ангиллын код
+	EbarimtVAT      bool   // НӨАТ төлөгч эсэх
 }
 
 func LoadConfig() Config {
@@ -62,6 +71,13 @@ func LoadConfig() Config {
 		QPayPassword:    env("QPAY_PASSWORD", ""),
 		QPayInvoice:     env("QPAY_INVOICE_CODE", ""),
 		ExpoAccessToken: env("EXPO_ACCESS_TOKEN", ""),
+		EbarimtURL:      strings.TrimRight(env("EBARIMT_URL", ""), "/"),
+		EbarimtTIN:      env("EBARIMT_TIN", ""),
+		EbarimtPosNo:    env("EBARIMT_POS_NO", ""),
+		EbarimtBranchNo: env("EBARIMT_BRANCH_NO", "001"),
+		EbarimtDistrict: env("EBARIMT_DISTRICT", ""),
+		EbarimtClass:    env("EBARIMT_CLASS", ""),
+		EbarimtVAT:      env("EBARIMT_VAT", "true") == "true",
 	}
 }
 

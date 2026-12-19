@@ -70,7 +70,7 @@ func (a *App) requestOTP(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (a *App) verifyOTP(w http.ResponseWriter, r *http.Request) error {
-	var in struct{ Phone, Code string }
+	var in struct{ Phone, Code, Ref string }
 	if err := readJSON(r, &in); err != nil {
 		return err
 	}
@@ -93,9 +93,16 @@ func (a *App) verifyOTP(w http.ResponseWriter, r *http.Request) error {
 	_, _ = a.db.Exec(r.Context(), `update otp_requests set used_at = now() where phone = $1 and used_at is null`, phone)
 
 	// Шинэ дугаар бол харилцагч болж бүртгэгдэнэ.
+	var existed bool
+	_ = a.db.QueryRow(r.Context(), `select exists(select 1 from profiles where phone = $1)`, phone).Scan(&existed)
 	p, err := a.findOrCreateCustomer(r.Context(), a.db, phone)
 	if err != nil {
 		return err
+	}
+	// Урилгын код (NZ1001) — зөвхөн шинэ харилцагчид, өөрийгөө урихгүй
+	if ref := strings.ToUpper(strings.TrimSpace(in.Ref)); !existed && ref != "" && p.Role == "customer" {
+		_, _ = a.db.Exec(r.Context(), `update profiles set referred_by = (select id from profiles where customer_code = $2 and role = 'customer' and id <> $1)
+			where id = $1 and referred_by is null`, p.ID, ref)
 	}
 	if !p.Active {
 		return errf(http.StatusForbidden, "Бүртгэл хаагдсан байна")

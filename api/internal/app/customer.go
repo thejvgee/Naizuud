@@ -64,7 +64,19 @@ func (a *App) myRoutes(w http.ResponseWriter, r *http.Request) error {
 
 func (a *App) myParcels(w http.ResponseWriter, r *http.Request) error {
 	rows, _ := a.db.Query(r.Context(), `select `+parcelCols+` from parcels where customer_id = $1 order by updated_at desc limit 1000`, actorOf(r).ID)
-	ps, err := pgx.CollectRows(rows, pgx.RowToStructByPos[Parcel])
+	ps, err := pgx.CollectRows(rows, pgx.RowToAddrOfStructByPos[Parcel])
+	if err != nil {
+		return err
+	}
+	if err := a.decorate(r.Context(), ps...); err != nil {
+		return err
+	}
+	return ok(w, ps)
+}
+
+func (a *App) myPayments(w http.ResponseWriter, r *http.Request) error {
+	rows, _ := a.db.Query(r.Context(), `select `+paymentCols+` from payments where customer_id = $1 and status <> 'failed' order by created_at desc limit 200`, actorOf(r).ID)
+	ps, err := pgx.CollectRows(rows, pgx.RowToStructByPos[Payment])
 	if err != nil {
 		return err
 	}
@@ -95,6 +107,7 @@ func (a *App) myTrack(w http.ResponseWriter, r *http.Request) error {
 	me := actorOf(r).ID
 	switch {
 	case p.CustomerID != nil && *p.CustomerID == me:
+		_ = a.decorate(r.Context(), p)
 		return ok(w, map[string]any{"state": "mine", "parcel": p})
 	case p.CustomerID == nil:
 		return ok(w, map[string]any{"state": "unclaimed", "route_id": p.RouteID})

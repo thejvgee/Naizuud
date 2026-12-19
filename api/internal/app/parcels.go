@@ -86,8 +86,11 @@ func (a *App) listParcels(w http.ResponseWriter, r *http.Request) error {
 	}
 	rows, _ := a.db.Query(r.Context(), `select `+prefixCols(parcelCols, "p")+` from parcels p left join profiles c on c.id = p.customer_id
 		where `+strings.Join(where, " and ")+` order by p.updated_at desc limit 5000`, args...)
-	ps, err := pgx.CollectRows(rows, pgx.RowToStructByPos[Parcel])
+	ps, err := pgx.CollectRows(rows, pgx.RowToAddrOfStructByPos[Parcel])
 	if err != nil {
+		return err
+	}
+	if err := a.decorate(r.Context(), ps...); err != nil {
 		return err
 	}
 	return ok(w, ps)
@@ -96,6 +99,9 @@ func (a *App) listParcels(w http.ResponseWriter, r *http.Request) error {
 func (a *App) parcelByCode(w http.ResponseWriter, r *http.Request) error {
 	p, err := a.getParcel(r.Context(), a.db, `track_code = $1`, normCode(r.PathValue("code")))
 	if err != nil {
+		return err
+	}
+	if err := a.decorate(r.Context(), p); err != nil {
 		return err
 	}
 	return ok(w, p)
@@ -115,16 +121,16 @@ func (a *App) parcelEvents(w http.ResponseWriter, r *http.Request) error {
 func saveParcel(ctx context.Context, q querier, p *Parcel) error {
 	if p.ID == "" {
 		return q.QueryRow(ctx, `insert into parcels (track_code, customer_id, route_id, branch_id, status_id, order_id, weight_kg,
-			length_cm, width_cm, height_cm, chargeable_kg, price, paid, note)
-			values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) returning id::text, created_at, updated_at`,
+			length_cm, width_cm, height_cm, chargeable_kg, price, paid, note, shipment_id, shelf)
+			values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) returning id::text, created_at, updated_at, arrived_at`,
 			p.TrackCode, p.CustomerID, p.RouteID, p.BranchID, p.StatusID, p.OrderID, p.WeightKg, p.LengthCm, p.WidthCm, p.HeightCm,
-			p.ChargeableKg, p.Price, p.Paid, p.Note).Scan(&p.ID, &p.CreatedAt, &p.UpdatedAt)
+			p.ChargeableKg, p.Price, p.Paid, p.Note, p.ShipmentID, p.Shelf).Scan(&p.ID, &p.CreatedAt, &p.UpdatedAt, &p.ArrivedAt)
 	}
 	return q.QueryRow(ctx, `update parcels set customer_id=$2, route_id=$3, branch_id=$4, status_id=$5, order_id=$6, weight_kg=$7,
-		length_cm=$8, width_cm=$9, height_cm=$10, chargeable_kg=$11, price=$12, paid=$13, note=$14, updated_at=now()
-		where id=$1 returning updated_at`,
+		length_cm=$8, width_cm=$9, height_cm=$10, chargeable_kg=$11, price=$12, paid=$13, note=$14, shipment_id=$15, shelf=$16, updated_at=now()
+		where id=$1 returning updated_at, arrived_at`,
 		p.ID, p.CustomerID, p.RouteID, p.BranchID, p.StatusID, p.OrderID, p.WeightKg, p.LengthCm, p.WidthCm, p.HeightCm,
-		p.ChargeableKg, p.Price, p.Paid, p.Note).Scan(&p.UpdatedAt)
+		p.ChargeableKg, p.Price, p.Paid, p.Note, p.ShipmentID, p.Shelf).Scan(&p.UpdatedAt, &p.ArrivedAt)
 }
 
 func addEvent(ctx context.Context, q querier, parcelID, statusID string, ac actor, note string) error {
@@ -180,6 +186,8 @@ func (a *App) updateParcel(w http.ResponseWriter, r *http.Request) error {
 			return errf(http.StatusBadRequest, "Буруу өгөгдөл")
 		}
 		p.ID, p.TrackCode, p.CreatedAt, p.OrderID = before.ID, before.TrackCode, before.CreatedAt, before.OrderID
+		p.ArrivedAt, p.StoragePaid, p.Paid = before.ArrivedAt, before.StoragePaid, before.Paid // төлбөрийг зөвхөн төлбөрөөр
+		p.Shelf = strings.ToUpper(strings.TrimSpace(p.Shelf))
 		if branchScope(ac) != nil {
 			p.BranchID = before.BranchID // салбарын ажилтан өөр салбар руу шилжүүлэхгүй
 		}
@@ -215,6 +223,7 @@ func (a *App) updateParcel(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	a.notifyStatus(out, notify)
+	_ = a.decorate(r.Context(), out)
 	return ok(w, out)
 }
 
@@ -332,30 +341,42 @@ func (a *App) importParcels(w http.ResponseWriter, r *http.Request) error {
 	if err := readJSON(r, &in); err != nil {
 		return err
 	}
-	if len(in.Rows) > 5000 {
-		return errf(http.StatusBadRequest, "Нэг удаад 5000 мөрөөс ихгүй")
+	res, err := a.importRows(r.Context(), actorOf(r), in.Rows, "Импорт")
+	if err != nil {
+		return err
 	}
-	ac := actorOf(r)
-	res := struct {
-		Created int         `json:"created"`
-		Updated int         `json:"updated"`
-		Errors  []importErr `json:"errors"`
-	}{Errors: []importErr{}}
+	return ok(w, res)
+}
+
+type importResult struct {
+	Created int         `json:"created"`
+	Updated int         `json:"updated"`
+	Errors  []importErr `json:"errors"`
+}
+
+// importRows: Excel импорт болон түншийн API хоёулаа ашиглана.
+// Байгаа кодыг шинэчилнэ (жин, хэмжээ, төлөв, эзэн, ачилт, тавиур), байхгүйг шинээр үүсгэнэ.
+func (a *App) importRows(ctx context.Context, ac actor, in []ParcelInput, eventNote string) (*importResult, error) {
+	if len(in) > 5000 {
+		return nil, errf(http.StatusBadRequest, "Нэг удаад 5000 мөрөөс ихгүй")
+	}
+	res := &importResult{Errors: []importErr{}}
 	type pending struct {
 		p  *Parcel
 		st *RouteStatus
 	}
 	var notify []pending
 
-	err := a.tx(r.Context(), func(tx pgx.Tx) error {
+	err := a.tx(ctx, func(tx pgx.Tx) error {
 		routes := map[string]*Route{}
+		ships := map[string]string{}
 		var defBranch *string
 		if b := branchScope(ac); b != nil {
 			defBranch = b
 		} else {
-			_ = tx.QueryRow(r.Context(), `select id::text from branches where active order by created_at limit 1`).Scan(&defBranch)
+			_ = tx.QueryRow(ctx, `select id::text from branches where active order by created_at limit 1`).Scan(&defBranch)
 		}
-		for i, row := range in.Rows {
+		for i, row := range in {
 			n := i + 1
 			code := normCode(row.TrackCode)
 			if len(code) < 6 {
@@ -364,14 +385,14 @@ func (a *App) importParcels(w http.ResponseWriter, r *http.Request) error {
 			}
 			route := routes[row.RouteID]
 			if route == nil {
-				rt, err := a.getRoute(r.Context(), tx, row.RouteID)
+				rt, err := a.getRoute(ctx, tx, row.RouteID)
 				if err != nil {
 					res.Errors = append(res.Errors, importErr{n, "Чиглэл олдсонгүй"})
 					continue
 				}
 				routes[row.RouteID], route = rt, rt
 			}
-			p, err := a.getParcel(r.Context(), tx, `track_code = $1 for update`, code)
+			p, err := a.getParcel(ctx, tx, `track_code = $1 for update`, code)
 			isNew := err == pgx.ErrNoRows
 			if err != nil && !isNew {
 				return err
@@ -391,11 +412,31 @@ func (a *App) importParcels(w http.ResponseWriter, r *http.Request) error {
 				p.StatusID = row.StatusID
 			}
 			if ph := normPhone(row.CustomerPhone); len(ph) == 8 {
-				c, err := a.findOrCreateCustomer(r.Context(), tx, ph)
+				c, err := a.findOrCreateCustomer(ctx, tx, ph)
 				if err != nil {
 					return err
 				}
 				p.CustomerID = &c.ID
+			} else if cc := strings.ToUpper(strings.TrimSpace(row.CustomerCode)); cc != "" && p.CustomerID == nil {
+				var cid string
+				if err := tx.QueryRow(ctx, `select id::text from profiles where customer_code = $1`, cc).Scan(&cid); err == nil {
+					p.CustomerID = &cid
+				}
+			}
+			if sc := strings.ToUpper(strings.TrimSpace(row.ShipmentCode)); sc != "" {
+				sid, ok := ships[sc]
+				if !ok {
+					// Ачилт байхгүй бол автоматаар үүсгэнэ
+					if err := tx.QueryRow(ctx, `insert into shipments (code, route_id) values ($1, $2)
+						on conflict (code) do update set code = excluded.code returning id::text`, sc, route.ID).Scan(&sid); err != nil {
+						return err
+					}
+					ships[sc] = sid
+				}
+				p.ShipmentID = &sid
+			}
+			if sh := strings.ToUpper(strings.TrimSpace(row.Shelf)); sh != "" {
+				p.Shelf = sh
 			}
 			if row.WeightKg > 0 {
 				p.WeightKg = row.WeightKg
@@ -406,12 +447,14 @@ func (a *App) importParcels(w http.ResponseWriter, r *http.Request) error {
 			if row.Note != "" {
 				p.Note = row.Note
 			}
-			reprice(p, route)
-			if err := saveParcel(r.Context(), tx, p); err != nil {
+			if !p.Paid {
+				reprice(p, route)
+			}
+			if err := saveParcel(ctx, tx, p); err != nil {
 				return err
 			}
 			if isNew || p.StatusID != oldStatus {
-				if err := addEvent(r.Context(), tx, p.ID, p.StatusID, ac, "Импорт"); err != nil {
+				if err := addEvent(ctx, tx, p.ID, p.StatusID, ac, eventNote); err != nil {
 					return err
 				}
 				notify = append(notify, pending{p, statusIn(route, p.StatusID)})
@@ -422,14 +465,14 @@ func (a *App) importParcels(w http.ResponseWriter, r *http.Request) error {
 				res.Updated++
 			}
 		}
-		a.audit(r.Context(), tx, ac, "parcel.import", "parcel", "", map[string]any{"created": res.Created, "updated": res.Updated, "errors": len(res.Errors)})
+		a.audit(ctx, tx, ac, "parcel.import", "parcel", "", map[string]any{"created": res.Created, "updated": res.Updated, "errors": len(res.Errors), "source": eventNote})
 		return nil
 	})
 	if err != nil {
-		return err
+		return nil, err
 	}
 	for _, n := range notify {
 		a.notifyStatus(n.p, n.st)
 	}
-	return ok(w, res)
+	return res, nil
 }
