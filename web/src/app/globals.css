@@ -1,0 +1,52 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --color-brand: #0b3d91;
+  --color-brand-600: #0a3480;
+  --color-brand-900: #072659;
+  --color-accent: #ff7a1a;
+  --color-accent-600: #ea6a0c;
+  --color-accent-700: #c2560a;
+  --color-bg: var(--bg);
+  --color-panel: var(--panel);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-ink: var(--ink);
+  --color-ink-strong: #0d1530;
+  --color-mut: var(--mut);
+  --font-sans: var(--font-manrope), system-ui, sans-serif;
+}
+
+:root {
+  --bg: #f3f5fa;
+  --panel: #ffffff;
+  --muted: #eef1f7;
+  --line: #dde2ee;
+  --ink: #0d1530;
+  --mut: #5a6482;
+  color-scheme: light;
+}
+.dark {
+  --bg: #0b1120;
+  --panel: #131b2e;
+  --muted: #1b2540;
+  --line: #263150;
+  --ink: #e9eefb;
+  --mut: #9aa6c4;
+  color-scheme: dark;
+}
+
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-sans);
+}
+
+@media print {
+  body * { visibility: hidden; }
+  .print-area, .print-area * { visibility: visible; }
+  .print-area { position: absolute; inset: 0; }
+  @page { margin: 4mm; }
+}

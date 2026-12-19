@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="mn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Найзууд Карго</title>
+<meta name="claude:search" content="Карго ачааны бүртгэл, хяналтын систем: харилцагч трак кодоо эсвэл утасны дугаараа оруулж ачааныхаа явцыг харна, админ трак кодыг бөөнөөр оруулж, төлөв, жин, үнэ, төлбөрийг удирдана. Хөх, улбар шар өнгөтэй, ачааны машины зурагтай. Cargo tracking and management app similar to a China–Mongolia parcel forwarding service.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;700;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f3f5fa,#0c1220);--pn:light-dark(#fff,#151d30);--ink:light-dark(#0d1530,#e9eefb);--mut:light-dark(#5a6482,#9aa6c4);--ln:light-dark(#dde2ee,#263150);--blue:#0b3d91;--blue2:#1557c8;--or:#ff7a1a;--ok:#1f9d55}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Manrope,system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(24px,4vw,56px);padding-inline:max(5vw,16px)}
+.w{max-width:1240px;margin:0 auto}
+nav{background:var(--blue);color:#fff;padding:10px max(5vw,16px)}
+nav .w{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.logo{font-weight:800;font-size:20px;display:flex;align-items:center;gap:8px;margin-right:auto}
+.logo i{width:30px;height:30px;border-radius:8px;background:var(--or);display:grid;place-items:center;font-style:normal;color:#fff}
+nav a{color:#fff;text-decoration:none;padding:10px 14px;border-radius:10px;font-weight:700;min-height:44px;display:inline-flex;align-items:center}
+nav a.on{background:rgba(255,255,255,.16)}
+.hero{background:linear-gradient(160deg,var(--blue),#082a66);color:#fff}
+.hero .w{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:32px;align-items:center}
+h1{font-size:clamp(32px,5vw,50px);line-height:1.05;margin:0 0 12px;font-weight:800}
+h2{font-size:clamp(22px,3vw,30px);line-height:1.1;margin:0 0 14px}
+h3{margin:0 0 10px;font-size:18px}
+.hero p{color:#cfdcff;max-width:52ch;margin:0 0 20px}
+.srch{display:flex;gap:8px;flex-wrap:wrap}
+input,select,textarea{font:inherit;font-size:16px;color:var(--ink);background:var(--pn);border:1.5px solid var(--ln);border-radius:12px;padding:11px 14px;min-height:46px;width:100%}
+textarea{min-height:120px;font-family:ui-monospace,monospace}
+input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-visible,a:focus-visible{outline:3px solid var(--or);outline-offset:2px}
+.srch input{flex:1 1 220px;border:0;width:auto}
+button{font:inherit;font-weight:700;border:0;border-radius:12px;padding:11px 18px;min-height:46px;cursor:pointer;background:var(--or);color:#fff}
+button.sec{background:transparent;color:var(--ink);border:1.5px solid var(--ln)}
+button.sm{min-height:38px;padding:6px 12px;font-size:14px}
+svg.truck{width:100%;height:auto;display:block}
+.panel{background:var(--pn);border:1px solid var(--ln);border-radius:18px;padding:clamp(16px,2.5vw,26px)}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:20px}
+.steps{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;margin:14px 0 6px}
+.steps div{font-size:13px;color:var(--mut);text-align:center}
+.steps div::before{content:"";display:block;height:8px;border-radius:4px;background:var(--ln);margin-bottom:6px}
+.steps div.d::before{background:var(--or)}
+.steps div.c{color:var(--ink);font-weight:700}
+.pc{border-top:1px solid var(--ln);padding:16px 0}
+.pc:first-child{border-top:0;padding-top:0}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.row>*{flex:1 1 160px}
+.tag{display:inline-block;font-size:13px;font-weight:700;padding:3px 10px;border-radius:999px;background:color-mix(in srgb,var(--blue2) 14%,transparent);color:var(--ink)}
+.tag.paid{background:color-mix(in srgb,var(--ok) 20%,transparent)}
+.tag.due{background:color-mix(in srgb,var(--or) 22%,transparent)}
+.mut{color:var(--mut);font-size:14px}
+.kpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:20px}
+.kpi div{background:var(--pn);border:1px solid var(--ln);border-radius:16px;padding:14px 16px}
+.kpi b{display:block;font-size:30px;line-height:1.1}
+.kpi b.a{color:var(--or)}
+.bars{display:grid;gap:8px}
+.bar{display:grid;grid-template-columns:150px minmax(0,1fr) 44px;gap:10px;align-items:center;font-size:14px}
+.bar span{height:14px;border-radius:7px;background:var(--blue2)}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--ln);vertical-align:middle}
+th{font-size:13px;color:var(--mut);font-weight:700}
+td select,td input{min-height:38px;padding:6px 8px;font-size:15px}
+td input{width:80px}
+.empty{text-align:center;padding:40px 16px;color:var(--mut)}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:12px;font-weight:700;opacity:0;pointer-events:none;transition:opacity .2s}
+.toast.on{opacity:1}
+.note{font-size:13px;color:var(--mut);margin-top:10px}
+[hidden]{display:none!important}
+@media(max-width:760px){.hero .w{grid-template-columns:1fr}.bar{grid-template-columns:110px minmax(0,1fr) 36px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--ln)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mut)}.stack td:empty{display:none}}
+</style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<nav><div class="w">
+  <div class="logo"><i>Н</i>Найзууд Карго</div>
+  <a href="#track" id="nTrack">Ачаа шалгах</a>
+  <a href="#admin" id="nAdmin">Удирдлага</a>
+</div></nav>
+
+<!-- Customer view -->
+<main id="vTrack">
+<section class="hero band"><div class="w">
+  <div>
+    <h1>Ачаагаа хаана явааг нэг дор харна</h1>
+    <p>Трак код эсвэл утасны дугаараа оруулбал Эрээнээс Улаанбаатар хүртэлх ачааны тань явц, жин, төлөх дүн харагдана.</p>
+    <form class="srch" id="fFind">
+      <input id="qFind" placeholder="Трак код эсвэл утас (жишээ 99112233)" autocomplete="off">
+      <button>Хайх</button>
+    </form>
+  </div>
+  <svg class="truck" viewBox="0 0 520 280" aria-label="Ачааны машин">
+    <ellipse cx="260" cy="250" rx="240" ry="14" fill="#06204d"/>
+    <rect x="20" y="236" width="480" height="6" rx="3" fill="#2a5bb8"/>
+    <rect x="40" y="70" width="290" height="150" rx="10" fill="#ff7a1a"/>
+    <rect x="40" y="70" width="290" height="22" rx="10" fill="#ff9a4d"/>
+    <rect x="40" y="196" width="290" height="24" fill="#d9600c"/>
+    <text x="185" y="152" text-anchor="middle" font-family="Manrope,sans-serif" font-weight="800" font-size="34" fill="#fff">НАЙЗУУД</text>
+    <text x="185" y="180" text-anchor="middle" font-family="Manrope,sans-serif" font-weight="700" font-size="15" fill="#ffe2cc">Эрээн → Улаанбаатар</text>
+    <path d="M338 110h80c10 0 18 5 23 13l30 45c4 6 6 12 6 19v33H338z" fill="#f2f5fb"/>
+    <path d="M352 122h62c6 0 11 3 14 8l22 34h-98z" fill="#8fb4f5"/>
+    <path d="M352 122h62c6 0 11 3 14 8l6 9h-82z" fill="#b9d1fb"/>
+    <rect x="338" y="196" width="139" height="24" fill="#c9d2e3"/>
+    <rect x="462" y="176" width="15" height="10" rx="3" fill="#ffd34d"/>
+    <g fill="#1b2235"><circle cx="100" cy="224" r="24"/><circle cx="160" cy="224" r="24"/><circle cx="420" cy="224" r="24"/></g>
+    <g fill="#9aa6c4"><circle cx="100" cy="224" r="10"/><circle cx="160" cy="224" r="10"/><circle cx="420" cy="224" r="10"/></g>
+    <g fill="#fff" opacity=".18"><rect x="60" y="30" width="70" height="8" rx="4"/><rect x="150" y="42" width="110" height="8" rx="4"/><rect x="300" y="26" width="80" height="8" rx="4"/></g>
+  </svg>
+</div></section>
+
+<section class="band"><div class="w grid2">
+  <div class="panel">
+    <h2 id="resTitle">Хайлтын үр дүн</h2>
+    <div id="res"><p class="mut">Дээрх талбарт трак код эсвэл утасны дугаараа оруулна уу.</p></div>
+  </div>
+  <div class="panel">
+    <h2>Трак код бүртгүүлэх</h2>
+    <p class="mut">Taobao, Pinduoduo, 1688-аас захиалсан бараагаа урьдчилан бүртгүүлбэл агуулахад ирэхэд таны нэр дээр автоматаар орно.</p>
+    <form id="fReg" class="bars">
+      <input id="rCode" placeholder="Трак код" required autocomplete="off">
+      <div class="row"><input id="rPhone" placeholder="Утасны дугаар" inputmode="tel" required><input id="rName" placeholder="Нэр"></div>
+      <input id="rNote" placeholder="Тайлбар (жишээ: гутал, 2 хайрцаг)">
+      <button>Бүртгүүлэх</button>
+    </form>
+    <h3 style="margin-top:22px">Үнийн мэдээлэл</h3>
+    <p id="priceInfo" class="mut"></p>
+  </div>
+</div></section>
+</main>
+
+<!-- Admin view -->
+<main id="vAdmin" hidden>
+<section class="band"><div class="w">
+  <div class="row" style="margin-bottom:16px"><h2 style="margin:0">Удирдлагын самбар</h2><p class="mut" id="storeNote" style="text-align:right;margin:0"></p></div>
+  <div class="kpi" id="kpi"></div>
+  <div class="grid2">
+    <div class="panel">
+      <h3>Төлөв тус бүрээр</h3>
+      <div class="bars" id="bars"></div>
+    </div>
+    <div class="panel">
+      <h3>Трак код бөөнөөр оруулах</h3>
+      <form id="fBulk" class="bars">
+        <textarea id="bCodes" placeholder="Мөр бүрт нэг трак код. Хүсвэл: код, жин(кг)&#10;YT7412589630, 2.4&#10;JT3001234567"></textarea>
+        <div class="row">
+          <select id="bStatus"></select>
+          <button>Оруулах</button>
+        </div>
+      </form>
+      <p class="note">Бүртгэлтэй код бол төлөв, жин нь шинэчлэгдэнэ; байхгүй бол шинээр (эзэнгүй) нэмэгдэнэ.</p>
+    </div>
+  </div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="w panel">
+  <div class="row" style="margin-bottom:12px">
+    <h3 style="margin:0">Бүх ачаа</h3>
+    <input id="aQ" placeholder="Код, утас, нэрээр хайх" autocomplete="off">
+    <select id="aF"></select>
+  </div>
+  <div class="scroll"><table class="stack">
+    <thead><tr><th>Трак код</th><th>Харилцагч</th><th>Төлөв</th><th>Жин кг</th><th>Дүн ₮</th><th>Төлбөр</th><th></th></tr></thead>
+    <tbody id="tb"></tbody>
+  </table></div>
+  <div class="empty" id="emp" hidden>
+    <p>Одоогоор ачаа бүртгэгдээгүй байна. Трак кодыг дээрх талбараас бөөнөөр оруулах эсвэл харилцагч өөрөө бүртгүүлж болно.</p>
+    <button class="sec" id="seed">Жишээ өгөгдөл нэмэх</button>
+  </div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="w grid2">
+  <div class="panel">
+    <h3>Үнийн тохиргоо</h3>
+    <form id="fPrice" class="bars">
+      <label class="mut" for="pKg">1 кг-ийн үнэ (₮)</label><input id="pKg" type="number" min="0" step="100">
+      <label class="mut" for="pMin">Хамгийн бага төлбөр (₮)</label><input id="pMin" type="number" min="0" step="100">
+      <button>Хадгалах</button>
+    </form>
+  </div>
+  <div class="panel">
+    <h3>Хөтөлбөрийн төлөвүүд</h3>
+    <div id="flow" class="bars"></div>
+    <p class="note">Ачаа бүрийн төлөв өөрчлөгдөх бүрт огноо нь түүхэнд бичигдэж, харилцагчид харагдана.</p>
+  </div>
+</div></section>
+</main>
+
+<div class="toast" id="toast"></div>
+
+<script>
+{
+const ST=['Бүртгэгдсэн','Эрээн агуулахад ирсэн','Замд гарсан','УБ-д ирсэн','Олгосон'];
+const ST_D=['Харилцагч трак кодоо бүртгүүлсэн','Хятадын агуулах хүлээн авч жинлэсэн','Хилээр гарч Улаанбаатар руу явж байна','Салбарт ирсэн, авахад бэлэн','Харилцагчид хүлээлгэн өгсөн'];
+const $=i=>document.getElementById(i);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const money=n=>Math.round(n||0).toLocaleString('mn-MN')+'₮';
+const idOf=c=>String(c).toUpperCase().replace(/[^A-Z0-9]/g,'');
+const fmtT=t=>{const d=new Date(t);return d.toLocaleDateString('mn-MN')+' '+d.toTimeString().slice(0,5)};
+let parcels={},price={kg:3000,min:3000},db=null,local=false;
+
+const toast=m=>{const t=$('toast');t.textContent=m;t.classList.add('on');clearTimeout(toast.h);toast.h=setTimeout(()=>t.classList.remove('on'),2200)};
+const cost=p=>p.weight>0?Math.max(price.min,p.weight*price.kg):0;
+
+/* ---- storage: shared db, fallback to this browser ---- */
+const LK='naizuud-cargo-v1';
+const loadLocal=()=>{try{const s=JSON.parse(localStorage.getItem(LK)||'{}');parcels=s.parcels||{};if(s.price)price=s.price}catch(e){}};
+const saveLocal=()=>{try{localStorage.setItem(LK,JSON.stringify({parcels,price}))}catch(e){}};
+async function put(p){
+  parcels[p.id]=p;render();
+  if(local)return saveLocal();
+  try{await db.doc('parcels/'+p.id).set(p)}catch(e){toast('Хадгалж чадсангүй: эрх хүрэхгүй байж магадгүй')}
+}
+async function del(id){
+  delete parcels[id];render();
+  if(local)return saveLocal();
+  try{await db.doc('parcels/'+id).delete()}catch(e){toast('Устгаж чадсангүй')}
+}
+async function putPrice(){
+  render();
+  if(local)return saveLocal();
+  try{await db.doc('settings/price').set(price)}catch(e){toast('Хадгалж чадсангүй')}
+}
+function goLocal(){
+  if(local)return;local=true;loadLocal();
+  $('storeNote').textContent='Зөвхөн энэ хөтөч дээр хадгалагдаж байна';render();
+}
+(async()=>{
+  const timer=setTimeout(goLocal,10000);
+  try{db=await window.claude?.use?.('db')}catch(e){db=null}
+  if(!db){clearTimeout(timer);goLocal();return}
+  db.collection('parcels').onSnapshot(s=>{clearTimeout(timer);if(local)return;parcels={};s.docs.forEach(d=>{parcels[d.id]=d.data()});$('storeNote').textContent='Нийтийн сантай холбогдсон';render()},()=>{clearTimeout(timer);goLocal()});
+  db.doc('settings/price').onSnapshot(s=>{if(s.exists){price={...s.data()};render()}},()=>{});
+})();
+
+/* ---- routing ---- */
+function route(){
+  const a=location.hash==='#admin';
+  $('vAdmin').hidden=!a;$('vTrack').hidden=a;
+  $('nAdmin').classList.toggle('on',a);$('nTrack').classList.toggle('on',!a);
+}
+addEventListener('hashchange',route);route();
+
+/* ---- customer ---- */
+function card(p){
+  const due=cost(p);
+  return `<div class="pc">
+    <div class="row"><b style="flex:1 1 auto">${esc(p.code)}</b><span class="tag" style="flex:none">${esc(ST[p.status])}</span></div>
+    <div class="steps">${ST.map((s,i)=>`<div class="${i<=p.status?'d':''} ${i===p.status?'c':''}">${esc(s)}</div>`).join('')}</div>
+    <p class="mut" style="margin:4px 0">${esc(ST_D[p.status])}${p.note?' · '+esc(p.note):''}</p>
+    <div class="row mut">
+      <span>Жин: <b>${p.weight?esc(p.weight)+' кг':'—'}</b></span>
+      <span>Дүн: <b>${due?money(due):'жинлээгүй'}</b></span>
+      <span>${due?(p.paid?'<span class="tag paid">Төлсөн</span>':'<span class="tag due">Төлөөгүй</span>'):''}</span>
+    </div>
+    <details class="mut"><summary>Түүх</summary>${(p.hist||[]).map(h=>`<div>${fmtT(h.t)} — ${esc(ST[h.s])}</div>`).join('')}</details>
+  </div>`;
+}
+let lastQ='';
+function showFind(){
+  const q=lastQ.trim();if(!q)return;
+  const qi=idOf(q),qd=q.replace(/\D/g,'');
+  const list=Object.values(parcels).filter(p=>p.id===qi||(qd.length>=6&&p.phone===qd)).sort((a,b)=>b.t-a.t);
+  $('resTitle').textContent=list.length?`${list.length} ачаа олдлоо`:'Олдсонгүй';
+  const owe=list.filter(p=>!p.paid).reduce((s,p)=>s+cost(p),0);
+  $('res').innerHTML=list.length?(owe?`<p><b>Нийт төлөх: ${money(owe)}</b></p>`:'')+list.map(card).join(''):'<p class="mut">Энэ код эсвэл дугаараар ачаа бүртгэгдээгүй байна. Агуулахад ирээгүй бол баруун талд урьдчилан бүртгүүлнэ үү.</p>';
+}
+$('fFind').addEventListener('submit',e=>{e.preventDefault();lastQ=$('qFind').value;showFind()});
+$('fReg').addEventListener('submit',e=>{
+  e.preventDefault();
+  const code=$('rCode').value.trim(),id=idOf(code),phone=$('rPhone').value.replace(/\D/g,'');
+  if(id.length<6)return toast('Трак код буруу байна');
+  if(phone.length<8)return toast('Утасны дугаар 8 оронтой байна');
+  const ex=parcels[id];
+  if(ex&&ex.phone&&ex.phone!==phone)return toast('Энэ код өөр дугаар дээр бүртгэлтэй байна');
+  const now=Date.now();
+  put(ex?{...ex,phone,name:$('rName').value.trim()||ex.name,note:$('rNote').value.trim()||ex.note}
+        :{id,code:code.toUpperCase(),phone,name:$('rName').value.trim(),note:$('rNote').value.trim(),status:0,weight:0,paid:false,t:now,hist:[{s:0,t:now}]});
+  toast('Бүртгэгдлээ');e.target.reset();
+  $('qFind').value=phone;lastQ=phone;showFind();
+});
+
+/* ---- admin ---- */
+const opts=(sel,first)=>(first?`<option value="">${first}</option>`:'')+ST.map((s,i)=>`<option value="${i}" ${i===sel?'selected':''}>${s}</option>`).join('');
+$('bStatus').innerHTML=opts(1);$('aF').innerHTML=opts(-1,'Бүх төлөв');
+$('flow').innerHTML=ST.map((s,i)=>`<div><b>${i+1}. ${s}</b><div class="mut">${ST_D[i]}</div></div>`).join('');
+
+function setStatus(p,s){if(p.status===s)return p;return{...p,status:s,hist:[...(p.hist||[]),{s,t:Date.now()}]}}
+
+$('fBulk').addEventListener('submit',e=>{
+  e.preventDefault();
+  const s=+$('bStatus').value,now=Date.now();let n=0;
+  $('bCodes').value.split(/\n/).forEach(l=>{
+    const [c,w]=l.split(/[,;\t ]+/);const id=idOf(c||'');if(id.length<6)return;
+    let p=parcels[id]||{id,code:c.trim().toUpperCase(),phone:'',name:'',note:'',status:s,weight:0,paid:false,t:now,hist:[{s,t:now}]};
+    p=setStatus(p,s);if(w&&+w>0)p={...p,weight:+w};put(p);n++;
+  });
+  toast(n+' код орууллаа');$('bCodes').value='';
+});
+
+function render(){
+  const all=Object.values(parcels);
+  const cnt=ST.map((_,i)=>all.filter(p=>p.status===i).length);
+  const owe=all.filter(p=>!p.paid&&p.status<4).reduce((s,p)=>s+cost(p),0);
+  const paid=all.filter(p=>p.paid).reduce((s,p)=>s+cost(p),0);
+  const kg=all.reduce((s,p)=>s+(+p.weight||0),0);
+  const noOwner=all.filter(p=>!p.phone).length;
+  $('kpi').innerHTML=[['Нийт ачаа',all.length],['УБ-д ирж, авахыг хүлээж буй',cnt[3],'a'],['Нийт жин',kg.toFixed(1)+' кг'],['Төлөгдөөгүй',money(owe),'a'],['Орсон орлого',money(paid)],['Эзэнгүй',noOwner]]
+    .map(([l,v,c])=>`<div><span class="mut">${l}</span><b class="${c||''}">${v}</b></div>`).join('');
+  const mx=Math.max(1,...cnt);
+  $('bars').innerHTML=ST.map((s,i)=>`<div class="bar"><div>${s}</div><div><span style="display:block;width:${cnt[i]/mx*100}%;min-width:${cnt[i]?6:0}px"></span></div><b>${cnt[i]}</b></div>`).join('');
+  $('priceInfo').textContent=`1 кг: ${money(price.kg)} · Хамгийн бага төлбөр: ${money(price.min)}. Жинг Эрээний агуулахад хэмжинэ.`;
+  if(document.activeElement!==$('pKg'))$('pKg').value=price.kg;
+  if(document.activeElement!==$('pMin'))$('pMin').value=price.min;
+  // table
+  const q=$('aQ').value.trim().toLowerCase(),f=$('aF').value;
+  const rows=all.filter(p=>(f===''||p.status===+f)&&(!q||[p.code,p.phone,p.name].join(' ').toLowerCase().includes(q))).sort((a,b)=>b.t-a.t);
+  $('emp').hidden=all.length>0;
+  const foc=document.activeElement?.dataset?.k;
+  if(foc)return; // don't rebuild while editing a cell
+  $('tb').innerHTML=rows.map(p=>`<tr data-id="${esc(p.id)}">
+    <td><b>${esc(p.code)}</b>${p.note?`<div class="mut">${esc(p.note)}</div>`:''}</td>
+    <td>${p.phone?esc(p.phone):'<span class="tag due">Эзэнгүй</span>'}${p.name?`<div class="mut">${esc(p.name)}</div>`:''}</td>
+    <td><select data-k="s" aria-label="Төлөв">${opts(p.status)}</select></td>
+    <td><input data-k="w" type="number" min="0" step="0.1" value="${+p.weight||''}" aria-label="Жин"></td>
+    <td>${cost(p)?money(cost(p)):'—'}</td>
+    <td><button class="sm ${p.paid?'sec':''}" data-a="pay">${p.paid?'Төлсөн ✓':'Төлөгдсөн болгох'}</button></td>
+    <td><button class="sm sec" data-a="del" aria-label="Устгах">Устгах</button></td></tr>`).join('');
+  if(lastQ)showFind();
+}
+$('aQ').addEventListener('input',render);$('aF').addEventListener('change',render);
+$('tb').addEventListener('change',e=>{
+  const k=e.target.dataset.k,p=parcels[e.target.closest('tr').dataset.id];if(!p)return;
+  e.target.blur();
+  if(k==='s')put(setStatus(p,+e.target.value));
+  if(k==='w')put({...p,weight:Math.max(0,+e.target.value||0)});
+});
+let undo=null;
+$('tb').addEventListener('click',e=>{
+  const a=e.target.dataset.a;if(!a)return;const p=parcels[e.target.closest('tr').dataset.id];if(!p)return;
+  if(a==='pay')put({...p,paid:!p.paid});
+  if(a==='del'){
+    if(undo&&undo.id===p.id&&Date.now()-undo.t<4000){del(p.id);undo=null;toast('Устгалаа');}
+    else{undo={id:p.id,t:Date.now()};toast('Устгахын тулд дахин дарна уу');}
+  }
+});
+$('fPrice').addEventListener('submit',e=>{e.preventDefault();price={kg:Math.max(0,+$('pKg').value||0),min:Math.max(0,+$('pMin').value||0)};putPrice();toast('Үнэ хадгалагдлаа')});
+$('seed').addEventListener('click',()=>{
+  const now=Date.now(),d=86400000;
+  [['YT7412589630','99112233','Болд',3,2.4,false,'Гутал'],['JT3001234567','99112233','Болд',2,1.1,false,''],['SF1188223344','88001122','Сараа',4,5.6,true,'Хувцас 2 хайрцаг'],['ZTO778899001','95556677','Тэмүүлэн',1,0.8,false,''],['YD5544332211','','',1,3.2,false,'']]
+  .forEach(([code,phone,name,s,weight,paid,note],k)=>{const t=now-(5-k)*d;put({id:idOf(code),code,phone,name,note,status:s,weight,paid,t,hist:Array.from({length:s+1},(_,i)=>({s:i,t:t+i*d/2}))})});
+  toast('Жишээ өгөгдөл нэмэгдлээ');
+});
+render();
+}
+</script>
+</body>
+</html>

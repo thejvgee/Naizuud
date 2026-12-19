@@ -1,0 +1,46 @@
+"use client";
+import { api } from "@/lib/api";
+import { useLookup, useToast } from "@/lib/hooks";
+import type { Profile } from "@/lib/types";
+import { ROLE_LABEL } from "@/lib/format";
+import { Button, Dialog, Field, Input, Select, Switch } from "./ui";
+
+export function ProfileDialog({ value, onChange, onClose, onSaved, staff }: {
+  value: Profile | null; onChange: (p: Profile) => void; onClose: () => void; onSaved: () => void; staff?: boolean;
+}) {
+  const lk = useLookup();
+  const toast = useToast();
+  if (!value) return null;
+  const p = value;
+  const save = async () => {
+    try { await api.saveProfile(p); toast("Хадгаллаа"); lk.refresh(); onSaved(); onClose(); }
+    catch (e) { toast((e as Error).message, "err"); }
+  };
+  return (
+    <Dialog open onClose={onClose} title={p.id ? p.name || p.phone : staff ? "Шинэ ажилтан" : "Шинэ харилцагч"}
+      footer={<><Button variant="outline" onClick={onClose}>Болих</Button><Button onClick={save}>Хадгалах</Button></>}>
+      <div className="grid gap-3">
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Утас"><Input value={p.phone} inputMode="tel" onChange={(e) => onChange({ ...p, phone: e.target.value })} /></Field>
+          <Field label="Нэр"><Input value={p.name} onChange={(e) => onChange({ ...p, name: e.target.value })} /></Field>
+        </div>
+        {staff && (
+          <Field label="Эрх" hint="Салбарын ажилтан зөвхөн өөрийн салбарын ачааг хүлээн авч, олгоно.">
+            <Select value={p.role} onChange={(e) => onChange({ ...p, role: e.target.value as Profile["role"] })}>
+              <option value="branch_staff">{ROLE_LABEL.branch_staff}</option>
+              <option value="admin">{ROLE_LABEL.admin}</option>
+            </Select>
+          </Field>
+        )}
+        <Field label={staff ? "Салбар" : "Ачаа авах салбар"}>
+          <Select value={p.branch_id ?? ""} onChange={(e) => onChange({ ...p, branch_id: e.target.value || null })}>
+            <option value="">—</option>
+            {lk.branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+          </Select>
+        </Field>
+        {p.customer_code && <p className="text-sm text-mut">Харилцагчийн код: <b className="text-ink">{p.customer_code}</b></p>}
+        <Switch checked={p.active} onChange={(v) => onChange({ ...p, active: v })} label={p.active ? "Идэвхтэй" : "Хаагдсан"} />
+      </div>
+    </Dialog>
+  );
+}
