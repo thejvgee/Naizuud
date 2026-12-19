@@ -2,6 +2,7 @@ package app
 
 import (
 	"os"
+	"strconv"
 	"strings"
 )
 
@@ -14,8 +15,18 @@ type Config struct {
 	PublicURL      string   // QPay callback-д: https://api.naizuud.mn
 	BootstrapAdmin string   // анхны админы утас (админ байхгүй үед л үүснэ)
 
-	SMSProvider string // console | http
-	SMSURL      string // http үйлчилгээ үзүүлэгчийн URL ({phone}, {text} орлуулна)
+	SMSProvider  string // console | http
+	SMSURL       string // үйлчилгээ үзүүлэгчийн URL; {phone}, {text} орлуулна
+	SMSMethod    string // GET | POST
+	SMSBody      string // POST-ийн бие; {phone}, {text} орлуулна (JSON бол утгыг JSON-escape хийнэ)
+	SMSHeaders   string // "Authorization: Bearer xxx; X-Api-Key: yyy"
+	SMSOKMatch   string // хариунд энэ мөр байвал амжилттай (хоосон бол HTTP 2xx хангалттай)
+	SMSOTPText   string // {code} орлуулна
+	SMSPhonePref string // жишээ нь 976 (зарим үйлчилгээ олон улсын форматаар авдаг)
+	OTPPerHour   int
+	OTPPerDay    int
+	OTPPerIPHour int
+	TrustProxy   string // "" | cloudflare | xff — бодит IP-г аль толгойгоос авах
 
 	QPayURL      string // https://merchant.qpay.mn (sandbox: https://merchant-sandbox.qpay.mn)
 	QPayUsername string
@@ -36,6 +47,16 @@ func LoadConfig() Config {
 		BootstrapAdmin:  env("BOOTSTRAP_ADMIN_PHONE", ""),
 		SMSProvider:     env("SMS_PROVIDER", "console"),
 		SMSURL:          env("SMS_URL", ""),
+		SMSMethod:       strings.ToUpper(env("SMS_METHOD", "GET")),
+		SMSBody:         os.Getenv("SMS_BODY"),
+		SMSHeaders:      os.Getenv("SMS_HEADERS"),
+		SMSOKMatch:      os.Getenv("SMS_OK_MATCH"),
+		SMSOTPText:      env("SMS_OTP_TEXT", "Naizuud Cargo code: {code}"),
+		SMSPhonePref:    env("SMS_PHONE_PREFIX", ""),
+		OTPPerHour:      envInt("OTP_PER_HOUR", 5),
+		OTPPerDay:       envInt("OTP_PER_DAY", 10),
+		OTPPerIPHour:    envInt("OTP_PER_IP_HOUR", 20),
+		TrustProxy:      env("TRUST_PROXY", ""),
 		QPayURL:         strings.TrimRight(env("QPAY_URL", "https://merchant-sandbox.qpay.mn"), "/"),
 		QPayUsername:    env("QPAY_USERNAME", ""),
 		QPayPassword:    env("QPAY_PASSWORD", ""),
@@ -47,6 +68,13 @@ func LoadConfig() Config {
 func env(k, def string) string {
 	if v := strings.TrimSpace(os.Getenv(k)); v != "" {
 		return v
+	}
+	return def
+}
+
+func envInt(k string, def int) int {
+	if n, err := strconv.Atoi(env(k, "")); err == nil && n > 0 {
+		return n
 	}
 	return def
 }

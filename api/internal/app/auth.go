@@ -6,8 +6,11 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"log/slog"
 	"math/big"
+	"net"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -35,19 +38,32 @@ func (a *App) requestOTP(w http.ResponseWriter, r *http.Request) error {
 	if len(phone) != 8 {
 		return errf(http.StatusBadRequest, "Утасны дугаар 8 оронтой байна")
 	}
-	var recent int
-	_ = a.db.QueryRow(r.Context(), `select count(*) from otp_requests where phone = $1 and created_at > now() - $2::interval`,
-		phone, fmt.Sprintf("%d seconds", int(otpResendAfter.Seconds()))).Scan(&recent)
-	if recent > 0 {
+	ip := a.clientIP(r)
+	var lastMin, hour, day, ipHour int
+	_ = a.db.QueryRow(r.Context(), `select
+			count(*) filter (where phone = $1 and created_at > now() - $3::interval),
+			count(*) filter (where phone = $1 and created_at > now() - interval '1 hour'),
+			count(*) filter (where phone = $1),
+			count(*) filter (where ip = $2 and created_at > now() - interval '1 hour')
+		from otp_requests where created_at > now() - interval '1 day' and (phone = $1 or ip = $2)`,
+		phone, ip, fmt.Sprintf("%d seconds", int(otpResendAfter.Seconds()))).Scan(&lastMin, &hour, &day, &ipHour)
+	switch {
+	case lastMin > 0:
 		return errf(http.StatusTooManyRequests, "Түр хүлээгээд дахин оролдоно уу")
+	case hour >= a.cfg.OTPPerHour || day >= a.cfg.OTPPerDay:
+		return errf(http.StatusTooManyRequests, "Энэ дугаарт хэт олон код илгээсэн байна. Дараа дахин оролдоно уу")
+	case ipHour >= a.cfg.OTPPerIPHour:
+		return errf(http.StatusTooManyRequests, "Хэт олон хүсэлт. Дараа дахин оролдоно уу")
 	}
 	n, _ := rand.Int(rand.Reader, big.NewInt(1_000_000))
 	code := fmt.Sprintf("%06d", n.Int64())
-	if _, err := a.db.Exec(r.Context(), `insert into otp_requests (phone, code_hash, expires_at) values ($1, $2, $3)`,
-		phone, a.hashOTP(phone, code), time.Now().Add(otpTTL)); err != nil {
+	if _, err := a.db.Exec(r.Context(), `insert into otp_requests (phone, code_hash, expires_at, ip) values ($1, $2, $3, $4)`,
+		phone, a.hashOTP(phone, code), time.Now().Add(otpTTL), ip); err != nil {
 		return err
 	}
-	if err := a.sms.Send(r.Context(), phone, "Найзууд Карго нэвтрэх код: "+code); err != nil {
+	_, _ = a.db.Exec(r.Context(), `delete from otp_requests where created_at < now() - interval '2 days'`)
+	if err := a.sms.Send(r.Context(), phone, strings.ReplaceAll(a.cfg.SMSOTPText, "{code}", code)); err != nil {
+		slog.Error("sms send", "err", err)
 		return errf(http.StatusBadGateway, "SMS илгээж чадсангүй")
 	}
 	return noContent(w)
@@ -63,7 +79,7 @@ func (a *App) verifyOTP(w http.ResponseWriter, r *http.Request) error {
 	var hash string
 	var attempts int
 	err := a.db.QueryRow(r.Context(), `select id, code_hash, attempts from otp_requests
-		where phone = $1 and expires_at > now() order by created_at desc limit 1`, phone).Scan(&id, &hash, &attempts)
+		where phone = $1 and expires_at > now() and used_at is null order by created_at desc limit 1`, phone).Scan(&id, &hash, &attempts)
 	if err != nil {
 		return errf(http.StatusBadRequest, "Код хүчингүй эсвэл хугацаа дууссан")
 	}
@@ -74,7 +90,7 @@ func (a *App) verifyOTP(w http.ResponseWriter, r *http.Request) error {
 		_, _ = a.db.Exec(r.Context(), `update otp_requests set attempts = attempts + 1 where id = $1`, id)
 		return errf(http.StatusBadRequest, "Код буруу байна")
 	}
-	_, _ = a.db.Exec(r.Context(), `delete from otp_requests where phone = $1`, phone)
+	_, _ = a.db.Exec(r.Context(), `update otp_requests set used_at = now() where phone = $1 and used_at is null`, phone)
 
 	// Шинэ дугаар бол харилцагч болж бүртгэгдэнэ.
 	p, err := a.findOrCreateCustomer(r.Context(), a.db, phone)
@@ -116,4 +132,25 @@ func (a *App) parseToken(s string) (string, error) {
 		return "", err
 	}
 	return t.Claims.(*jwt.RegisteredClaims).Subject, nil
+}
+
+// clientIP: Cloudflare/прокси ард ажиллах үед бодит IP-г TRUST_PROXY-оор заасан толгойноос авна.
+// Тохируулаагүй бол толгойд итгэхгүй (хуурамчаар илгээж хязгаараас зугтахаас сэргийлнэ).
+func (a *App) clientIP(r *http.Request) string {
+	switch a.cfg.TrustProxy {
+	case "cloudflare":
+		if v := r.Header.Get("CF-Connecting-IP"); v != "" {
+			return v
+		}
+	case "xff":
+		if v := r.Header.Get("X-Forwarded-For"); v != "" {
+			first, _, _ := strings.Cut(v, ",")
+			return strings.TrimSpace(first)
+		}
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
 }

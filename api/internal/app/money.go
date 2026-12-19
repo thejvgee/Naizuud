@@ -313,18 +313,22 @@ func (a *App) markPaid(ctx context.Context, payID string) error {
 func (a *App) checkQPay(ctx context.Context, payID string) (string, error) {
 	var invoice *string
 	var status string
-	if err := a.db.QueryRow(ctx, `select qpay_invoice_id, status::text from payments where id = $1`, payID).Scan(&invoice, &status); err != nil {
+	var amount float64
+	if err := a.db.QueryRow(ctx, `select qpay_invoice_id, status::text, amount::float8 from payments where id = $1`, payID).Scan(&invoice, &status, &amount); err != nil {
 		return "", errNotFound
 	}
 	if status != "pending" || invoice == nil {
 		return status, nil
 	}
-	paid, err := a.qpay.IsPaid(ctx, *invoice)
+	paid, err := a.qpay.PaidAmount(ctx, *invoice)
 	if err != nil {
 		slog.Error("qpay check", "err", err)
 		return "", errf(http.StatusBadGateway, "QPay шалгаж чадсангүй")
 	}
-	if !paid {
+	if paid+0.5 < amount { // дутуу төлбөрийг төлсөнд тооцохгүй
+		if paid > 0 {
+			slog.Warn("qpay: дутуу төлбөр", "payment", payID, "paid", paid, "amount", amount)
+		}
 		return "pending", nil
 	}
 	if err := a.markPaid(ctx, payID); err != nil {
@@ -480,4 +484,3 @@ func (a *App) listAudit(w http.ResponseWriter, r *http.Request) error {
 	}
 	return ok(w, ls)
 }
-

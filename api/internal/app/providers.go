@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -33,29 +34,61 @@ func (consoleSMS) Send(_ context.Context, phone, text string) error {
 	return nil
 }
 
-// httpSMS нь GET URL-д {phone}, {text}-ийг орлуулж дуудна.
-// Жишээ: https://api.messagepro.mn/send?key=XXX&from=7700&to={phone}&text={text}
-// Үйлчилгээ үзүүлэгчээ сонгосны дараа тусад нь хэрэгжүүлж болно.
-type httpSMS struct{ tmpl string }
+// httpSMS нь ямар ч HTTP SMS үйлчилгээ үзүүлэгчтэй (MessagePro, Unitel, Mobicom, Skytel…)
+// тохиргоогоор холбогдоно: URL, арга, бие, толгой нь {phone}, {text}-ийг орлуулна.
+//
+//	GET:  SMS_URL=https://api.example.mn/send?key=XXX&to={phone}&text={text}
+//	POST: SMS_METHOD=POST SMS_BODY={"to":"{phone}","text":"{text}"} SMS_HEADERS="x-api-key: XXX"
+type httpSMS struct{ cfg Config }
 
 func (s httpSMS) Send(ctx context.Context, phone, text string) error {
-	u := strings.NewReplacer("{phone}", url.QueryEscape(phone), "{text}", url.QueryEscape(text)).Replace(s.tmpl)
-	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	phone = s.cfg.SMSPhonePref + phone
+	u := strings.NewReplacer("{phone}", url.QueryEscape(phone), "{text}", url.QueryEscape(text)).Replace(s.cfg.SMSURL)
+	var body io.Reader
+	if s.cfg.SMSMethod == http.MethodPost && s.cfg.SMSBody != "" {
+		b := s.cfg.SMSBody
+		if strings.HasPrefix(strings.TrimSpace(b), "{") {
+			esc := func(v string) string { j, _ := json.Marshal(v); return string(j[1 : len(j)-1]) }
+			b = strings.NewReplacer("{phone}", esc(phone), "{text}", esc(text)).Replace(b)
+		} else {
+			b = strings.NewReplacer("{phone}", url.QueryEscape(phone), "{text}", url.QueryEscape(text)).Replace(b)
+		}
+		body = strings.NewReader(b)
+	}
+	req, err := http.NewRequestWithContext(ctx, s.cfg.SMSMethod, u, body)
+	if err != nil {
+		return err
+	}
+	if body != nil {
+		if strings.HasPrefix(strings.TrimSpace(s.cfg.SMSBody), "{") {
+			req.Header.Set("Content-Type", "application/json")
+		} else {
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		}
+	}
+	for _, h := range strings.Split(s.cfg.SMSHeaders, ";") {
+		if k, v, ok := strings.Cut(h, ":"); ok {
+			req.Header.Set(strings.TrimSpace(k), strings.TrimSpace(v))
+		}
+	}
 	res, err := httpClient.Do(req)
 	if err != nil {
 		return err
 	}
 	defer res.Body.Close()
-	if res.StatusCode >= 300 {
-		b, _ := io.ReadAll(io.LimitReader(res.Body, 500))
-		return fmt.Errorf("sms: %d %s", res.StatusCode, b)
+	b, _ := io.ReadAll(io.LimitReader(res.Body, 2000))
+	if res.StatusCode >= 300 || (s.cfg.SMSOKMatch != "" && !strings.Contains(string(b), s.cfg.SMSOKMatch)) {
+		return fmt.Errorf("sms: %d %s", res.StatusCode, b) // хариунд түлхүүр байхгүй тул лог-д бичихэд аюулгүй
 	}
 	return nil
 }
 
 func newSMS(cfg Config) SMSSender {
 	if cfg.SMSProvider == "http" && cfg.SMSURL != "" {
-		return httpSMS{cfg.SMSURL}
+		return httpSMS{cfg}
+	}
+	if cfg.Env == "prod" {
+		slog.Warn("SMS_PROVIDER тохируулаагүй — OTP код зөвхөн лог-д бичигдэнэ")
 	}
 	return consoleSMS{}
 }
@@ -143,7 +176,7 @@ type QPayInvoice struct {
 
 type QPayClient interface {
 	CreateInvoice(ctx context.Context, senderNo, receiver, desc string, amount float64, callback string) (*QPayInvoice, error)
-	IsPaid(ctx context.Context, invoiceID string) (bool, error)
+	PaidAmount(ctx context.Context, invoiceID string) (float64, error)
 }
 
 // mockQPay: QPAY_USERNAME тохируулаагүй үед. Нэхэмжлэл үүсгэнэ, төлөгдөөгүй гэж хариулна.
@@ -153,7 +186,7 @@ func (mockQPay) CreateInvoice(_ context.Context, senderNo, _, _ string, amount f
 	slog.Warn("QPay тохируулаагүй — туршилтын нэхэмжлэл", "no", senderNo, "amount", amount)
 	return &QPayInvoice{InvoiceID: "MOCK-" + senderNo, QRText: fmt.Sprintf("MOCK QPAY %.0f", amount)}, nil
 }
-func (mockQPay) IsPaid(context.Context, string) (bool, error) { return false, nil }
+func (mockQPay) PaidAmount(context.Context, string) (float64, error) { return 0, nil }
 
 // realQPay нь QPay merchant API v2. Баримт бичиг: https://developer.qpay.mn
 // Гэрээ хийсний дараа QPay-ээс өгсөн username/password/invoice_code-ийг тохируулна.
@@ -209,17 +242,40 @@ func (q *realQPay) CreateInvoice(ctx context.Context, senderNo, receiver, desc s
 	return &out, err
 }
 
-func (q *realQPay) IsPaid(ctx context.Context, invoiceID string) (bool, error) {
+// PaidAmount нь нэхэмжлэлд PAID төлөвтэй орсон төлбөрүүдийн нийлбэр.
+func (q *realQPay) PaidAmount(ctx context.Context, invoiceID string) (float64, error) {
 	var out struct {
-		Count      int     `json:"count"`
-		PaidAmount float64 `json:"paid_amount"`
+		Count int `json:"count"`
+		Rows  []struct {
+			PaymentStatus string `json:"payment_status"`
+			PaymentAmount any    `json:"payment_amount"` // QPay заримдаа тоо, заримдаа мөрөөр буцаадаг
+		} `json:"rows"`
 	}
-	err := q.call(ctx, "/v2/payment/check", map[string]any{
+	if err := q.call(ctx, "/v2/payment/check", map[string]any{
 		"object_type": "INVOICE",
 		"object_id":   invoiceID,
 		"offset":      map[string]int{"page_number": 1, "page_limit": 100},
-	}, &out)
-	return err == nil && out.Count > 0 && out.PaidAmount > 0, err
+	}, &out); err != nil {
+		return 0, err
+	}
+	var sum float64
+	for _, r := range out.Rows {
+		if r.PaymentStatus == "PAID" {
+			sum += anyFloat(r.PaymentAmount)
+		}
+	}
+	return sum, nil
+}
+
+func anyFloat(v any) float64 {
+	switch t := v.(type) {
+	case float64:
+		return t
+	case string:
+		f, _ := strconv.ParseFloat(t, 64)
+		return f
+	}
+	return 0
 }
 
 func doJSON(req *http.Request, out any) error {
