@@ -1,10 +1,18 @@
 {
-  // Cloudflare Workers (статик файл). Build: npm ci && npm run build, Deploy: npx wrangler deploy
+  // Cloudflare Workers: статик вэб (web/out) + 10 минут тутмын API сэрүүлэг.
+  // Build: npm ci && npm run build   Deploy: npx wrangler deploy
   "name": "naizuud",
+  "main": "worker/index.js",
   "compatibility_date": "2026-12-01",
   "assets": {
     "directory": "./web/out",
+    "binding": "ASSETS",
     "html_handling": "auto-trailing-slash",
     "not_found_handling": "404-page"
-  }
+  },
+  "triggers": { "crons": ["*/10 * * * *"] },
+  // API_URL-ийг Cloudflare → Worker → Settings → Variables хэсэгт тавьж болно (энд хоосон бол сэрүүлэг ажиллахгүй).
+  "vars": { "API_URL": "" },
+  "keep_vars": true,
+  "observability": { "enabled": true }
 }

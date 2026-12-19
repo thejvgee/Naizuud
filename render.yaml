@@ -1,0 +1,42 @@
+# Render.com Blueprint — Go API (үнэгүй багц, Сингапур).
+# Render → New → Blueprint → thejvgee/Naizuud. "sync: false" утгуудыг Render-ийн цонхонд өөрөө бөглөнө (чатад бүү бичээрэй).
+services:
+  - type: web
+    name: naizuud-api
+    runtime: docker
+    region: singapore
+    plan: free
+    rootDir: api
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: ADDR
+        value: ":10000"
+      - key: PORT
+        value: "10000"
+      - key: TRUST_PROXY
+        value: xff
+      - key: JWT_SECRET
+        generateValue: true
+      - key: DATABASE_URL
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      - key: SITE_URL
+        sync: false
+      - key: PUBLIC_URL
+        sync: false
+      - key: BOOTSTRAP_ADMIN_PASSWORD
+        sync: false
+      - key: SMS_PROVIDER
+        value: console
+      - key: VAPID_PUBLIC_KEY
+        sync: false
+      - key: VAPID_PRIVATE_KEY
+        sync: false
+      - key: ALERT_WEBHOOK_URL
+        sync: false
