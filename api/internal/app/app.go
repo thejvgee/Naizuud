@@ -1,0 +1,159 @@
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"net/http"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+type App struct {
+	cfg  Config
+	db   *pgxpool.Pool
+	sms  SMSSender
+	push PushSender
+	qpay QPayClient
+}
+
+func New(ctx context.Context, cfg Config) (*App, error) {
+	if cfg.DatabaseURL == "" {
+		return nil, fmt.Errorf("DATABASE_URL тохируулаагүй байна")
+	}
+	if len(cfg.JWTSecret) < 32 {
+		return nil, fmt.Errorf("JWT_SECRET хамгийн багадаа 32 тэмдэгт байх ёстой")
+	}
+	pcfg, err := pgxpool.ParseConfig(cfg.DatabaseURL)
+	if err != nil {
+		return nil, fmt.Errorf("DATABASE_URL буруу: %w", err)
+	}
+	// Supabase-ийн transaction pooler (6543 порт) prepared statement дэмждэггүй.
+	pcfg.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeExec
+	db, err := pgxpool.NewWithConfig(ctx, pcfg)
+	if err != nil {
+		return nil, err
+	}
+	if err := db.Ping(ctx); err != nil {
+		return nil, fmt.Errorf("өгөгдлийн сантай холбогдсонгүй: %w", err)
+	}
+	a := &App{cfg: cfg, db: db, sms: newSMS(cfg), push: newPush(cfg), qpay: newQPay(cfg)}
+	if err := a.bootstrap(ctx); err != nil {
+		return nil, err
+	}
+	return a, nil
+}
+
+func (a *App) Close() { a.db.Close() }
+
+// bootstrap нь админ огт байхгүй бол BOOTSTRAP_ADMIN_PHONE-оор анхны админыг үүсгэнэ.
+func (a *App) bootstrap(ctx context.Context) error {
+	var n int
+	if err := a.db.QueryRow(ctx, `select count(*) from profiles where role = 'admin'`).Scan(&n); err != nil {
+		return fmt.Errorf("profiles хүснэгт олдсонгүй — migration ажиллуулсан уу? %w", err)
+	}
+	if n > 0 || a.cfg.BootstrapAdmin == "" {
+		if n == 0 {
+			slog.Warn("Админ байхгүй байна. BOOTSTRAP_ADMIN_PHONE тохируулж дахин асаана уу.")
+		}
+		return nil
+	}
+	phone := normPhone(a.cfg.BootstrapAdmin)
+	_, err := a.db.Exec(ctx, `insert into profiles (phone, name, role) values ($1, 'Админ', 'admin')
+		on conflict (phone) do update set role = 'admin', active = true`, phone)
+	if err == nil {
+		slog.Info("анхны админ үүслээ", "phone", phone)
+	}
+	return err
+}
+
+func (a *App) Handler() http.Handler {
+	mux := http.NewServeMux()
+	admin := a.auth("admin")
+	staff := a.auth("admin", "branch_staff")
+	any := a.auth()
+
+	mux.HandleFunc("GET /health", a.wrap(func(w http.ResponseWriter, r *http.Request) error {
+		return ok(w, map[string]string{"status": "ok"})
+	}))
+
+	// Нэвтрэлт
+	mux.HandleFunc("POST /auth/otp", a.wrap(a.requestOTP))
+	mux.HandleFunc("POST /auth/verify", a.wrap(a.verifyOTP))
+	mux.HandleFunc("GET /me", any(a.me))
+
+	// Админ
+	mux.HandleFunc("GET /admin/dashboard", staff(a.dashboard))
+
+	mux.HandleFunc("GET /admin/parcels", staff(a.listParcels))
+	mux.HandleFunc("GET /admin/parcel-by-code/{code}", staff(a.parcelByCode))
+	mux.HandleFunc("POST /admin/parcels/import", staff(a.importParcels))
+	mux.HandleFunc("POST /admin/parcels/bulk-status", staff(a.bulkStatus))
+	mux.HandleFunc("PATCH /admin/parcels/{id}", staff(a.updateParcel))
+	mux.HandleFunc("DELETE /admin/parcels/{id}", admin(a.deleteParcel))
+	mux.HandleFunc("GET /admin/parcels/{id}/events", staff(a.parcelEvents))
+
+	mux.HandleFunc("GET /admin/routes", staff(a.listRoutes))
+	mux.HandleFunc("POST /admin/routes", admin(a.saveRoute))
+	mux.HandleFunc("PUT /admin/routes/{id}", admin(a.saveRoute))
+	mux.HandleFunc("DELETE /admin/routes/{id}", admin(a.deleteRoute))
+
+	mux.HandleFunc("GET /admin/branches", staff(a.listBranches))
+	mux.HandleFunc("POST /admin/branches", admin(a.saveBranch))
+	mux.HandleFunc("PUT /admin/branches/{id}", admin(a.saveBranch))
+	mux.HandleFunc("DELETE /admin/branches/{id}", admin(a.deleteBranch))
+
+	mux.HandleFunc("GET /admin/profiles", staff(a.listProfiles))
+	mux.HandleFunc("POST /admin/profiles", staff(a.saveProfile))
+	mux.HandleFunc("PUT /admin/profiles/{id}", staff(a.saveProfile))
+
+	mux.HandleFunc("GET /admin/orders", admin(a.listOrders))
+	mux.HandleFunc("PATCH /admin/orders/{id}", admin(a.updateOrder))
+	mux.HandleFunc("POST /admin/orders/{id}/parcel", admin(a.orderToParcel))
+
+	mux.HandleFunc("GET /admin/payments", staff(a.listPayments))
+	mux.HandleFunc("POST /admin/payments", staff(a.createPayment))
+	mux.HandleFunc("POST /admin/payments/qpay-invoice", staff(a.adminQPayInvoice))
+
+	mux.HandleFunc("GET /admin/notifications", admin(a.listNotifications))
+	mux.HandleFunc("POST /admin/notifications", admin(a.sendNotification))
+
+	mux.HandleFunc("GET /admin/audit", admin(a.listAudit))
+	mux.HandleFunc("GET /admin/settings", staff(a.getSettings))
+	mux.HandleFunc("PUT /admin/settings", admin(a.saveSettings))
+
+	// QPay webhook
+	mux.HandleFunc("GET /qpay/callback", a.wrap(a.qpayCallback))
+	mux.HandleFunc("POST /qpay/callback", a.wrap(a.qpayCallback))
+
+	return a.middleware(mux)
+}
+
+// audit нь бичих үйлдлийг тэмдэглэнэ. Алдаа гарвал хүсэлтийг зогсоохгүй, лог руу бичнэ.
+func (a *App) audit(ctx context.Context, q querier, ac actor, action, entity, entityID string, data any) {
+	b, _ := json.Marshal(data)
+	if data == nil {
+		b = []byte("{}")
+	}
+	var actorID *string
+	if ac.ID != "" {
+		actorID = &ac.ID
+	}
+	if _, err := q.Exec(ctx, `insert into audit_logs (actor_id, action, entity, entity_id, data) values ($1, $2, $3, nullif($4, ''), $5)`,
+		actorID, action, entity, entityID, string(b)); err != nil {
+		slog.Error("audit", "err", err)
+	}
+}
+
+// querier нь pool эсвэл transaction.
+type querier interface {
+	Exec(ctx context.Context, sql string, args ...any) (pgconnCommandTag, error)
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
+func (a *App) tx(ctx context.Context, fn func(tx pgx.Tx) error) error {
+	return pgx.BeginFunc(ctx, a.db, fn)
+}

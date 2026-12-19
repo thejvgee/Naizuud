@@ -8,23 +8,23 @@ import {
 } from "lucide-react";
 import { cn } from "./ui";
 import { LookupProvider, ToastProvider } from "@/lib/hooks";
-import { isMock, token } from "@/lib/api";
+import { api, isMock, token } from "@/lib/api";
 import { resetMock } from "@/lib/mock";
 
-const NAV: { href: string; label: string; icon: typeof Boxes; group?: string }[] = [
+const NAV: { href: string; label: string; icon: typeof Boxes; group?: string; admin?: boolean }[] = [
   { href: "/", label: "Хянах самбар", icon: LayoutDashboard },
   { href: "/parcels", label: "Ачаа", icon: Boxes, group: "Үйл ажиллагаа" },
   { href: "/receive", label: "Скан / хүлээн авах", icon: ScanBarcode },
-  { href: "/orders", label: "Захиалга", icon: ShoppingCart },
+  { href: "/orders", label: "Захиалга", icon: ShoppingCart , admin: true },
   { href: "/payments", label: "Төлбөр", icon: CreditCard },
   { href: "/customers", label: "Харилцагч", icon: Users },
-  { href: "/notifications", label: "Мэдэгдэл", icon: Bell },
-  { href: "/routes", label: "Чиглэл", icon: RouteIcon, group: "Тохиргоо" },
-  { href: "/branches", label: "Салбар", icon: Building2 },
-  { href: "/staff", label: "Ажилтан", icon: UserCog },
-  { href: "/settings", label: "Ерөнхий тохиргоо", icon: Settings },
-  { href: "/reports", label: "Тайлан", icon: BarChart3, group: "Хяналт" },
-  { href: "/audit", label: "Үйлдлийн лог", icon: FileClock },
+  { href: "/notifications", label: "Мэдэгдэл", icon: Bell , admin: true },
+  { href: "/routes", label: "Чиглэл", icon: RouteIcon, group: "Тохиргоо" , admin: true },
+  { href: "/branches", label: "Салбар", icon: Building2 , admin: true },
+  { href: "/staff", label: "Ажилтан", icon: UserCog , admin: true },
+  { href: "/settings", label: "Ерөнхий тохиргоо", icon: Settings , admin: true },
+  { href: "/reports", label: "Тайлан", icon: BarChart3, group: "Хяналт" , admin: true },
+  { href: "/audit", label: "Үйлдлийн лог", icon: FileClock , admin: true },
 ];
 
 export function Shell({ children }: { children: ReactNode }) {
@@ -33,10 +33,13 @@ export function Shell({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const [dark, setDark] = useState(false);
   const [ready, setReady] = useState(false);
+  const [role, setRole] = useState<string>("admin");
 
   useEffect(() => {
-    if (!isMock && !token.get()) router.replace("/login");
-    else setReady(true);
+    if (!isMock && !token.get()) { router.replace("/login"); return; }
+    api.me()
+      .then((p) => { setRole(p.role); setReady(true); })
+      .catch(() => { token.clear(); router.replace("/login"); });
     setDark(document.documentElement.classList.contains("dark"));
   }, [router]);
   useEffect(() => setOpen(false), [path]);
@@ -52,7 +55,7 @@ export function Shell({ children }: { children: ReactNode }) {
 
   const nav = (
     <nav className="flex h-full flex-col gap-0.5 overflow-y-auto px-3 pb-4">
-      {NAV.map((n) => (
+      {NAV.filter((n) => role === "admin" || !n.admin).map((n) => (
         <div key={n.href}>
           {n.group && <div className="mt-4 mb-1 px-3 text-xs font-semibold text-blue-200/70">{n.group}</div>}
           <Link href={n.href}

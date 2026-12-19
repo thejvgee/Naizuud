@@ -19,7 +19,7 @@ Web админ (`web/src/lib/api.ts`) болон React Native апп энэ гэ
 |---|---|---|
 | GET | `/admin/dashboard` | `DashboardStats` |
 | GET | `/admin/parcels?q&route_id&status_id&branch_id&paid=yes\|no&owner=none` | `Parcel[]` |
-| GET | `/admin/parcels/by-code/{code}` | `Parcel` эсвэл 404 |
+| GET | `/admin/parcel-by-code/{code}` | `Parcel` эсвэл 404 |
 | POST | `/admin/parcels/import` | `{rows: ParcelInput[]}` → `{created, updated, errors[]}`. Трак кодоор upsert, утас өгвөл харилцагч олж/үүсгэнэ |
 | PATCH | `/admin/parcels/{id}` | Хэсэгчлэн засна. `status_id` солигдвол `parcel_events` бичиж, `notify=true` бол push илгээнэ. Үнийг серверт дахин бодно |
 | POST | `/admin/parcels/bulk-status` | `{ids, status_id}` → `{updated}` |

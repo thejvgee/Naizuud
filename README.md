@@ -3,29 +3,42 @@
 Хятад (Эрээн), Япон, АНУ болон бусад чиглэлийн ачаа тээвэр, «захиалга хийж өгөх» үйлчилгээний удирдлагын систем.
 
 ```
-api/        Go HTTP API (дараагийн шат)
-web/        Next.js + Tailwind админ вэб  ← одоо бэлэн
+api/        Go HTTP API (net/http + pgx)  ← бэлэн
+web/        Next.js + Tailwind админ вэб  ← бэлэн
 mobile/     React Native (Expo) харилцагчийн апп (дараагийн шат)
 supabase/   Postgres схем (migrations)
 docs/       API гэрээ
 prototype/  Анхны нэг файлтай прототип
 ```
 
-## Web админ
+## Localhost дээр ажиллуулах
 
+Шаардлага: **Go 1.25+**, **Node.js 20+**, Supabase төсөл.
+
+### 1. Өгөгдлийн сан (нэг удаа)
+Supabase → **SQL Editor** → дараах 2 файлын агуулгыг хуулж **Run**:
+1. `supabase/migrations/0001_init.sql` — хүснэгтүүд
+2. `supabase/seed.sql` — 1 салбар, Эрээн/Япон/АНУ чиглэл (дараа нь админаас засна)
+
+### 2. Go API
+```bash
+cd api
+cp .env.example .env      # DATABASE_URL, JWT_SECRET, BOOTSTRAP_ADMIN_PHONE-оо бөглөнө
+go run ./cmd/server       # http://localhost:8080/health → {"status":"ok"}
+```
+`DATABASE_URL`: Supabase → **Connect** (дээд талд) → **Session pooler** URI. `[YOUR-PASSWORD]`-ийг DB нууц үгээр солино.
+`JWT_SECRET`: `openssl rand -hex 32` гэж үүсгэнэ.
+
+### 3. Web админ
 ```bash
 cd web
+cp .env.example .env.local
 npm install
-npm run dev          # http://localhost:3000
+npm run dev               # http://localhost:3000
 ```
+Нэвтрэх: `BOOTSTRAP_ADMIN_PHONE`-д бичсэн дугаар → **Код авах** → код **Go API-ийн терминалд** хэвлэгдэнэ (`SMS_PROVIDER=console`).
 
-`NEXT_PUBLIC_API_MODE` тохируулаагүй бол **туршилтын горимд** ажиллана: жишээ өгөгдөл браузерын localStorage-д.
-Go API бэлэн болоход `web/.env.local`:
-
-```
-NEXT_PUBLIC_API_MODE=http
-NEXT_PUBLIC_API_URL=https://api.example.mn
-```
+`.env.local` үүсгээгүй бол веб **туршилтын горимд** (жишээ өгөгдөл, браузерт) ажиллана.
 
 ### Хэсгүүд
 - **Хянах самбар** — нийт ачаа, авахыг хүлээж буй, эзэнгүй, төлөгдөөгүй, орлого, чиглэл/төлөв бүрээр
@@ -37,9 +50,17 @@ NEXT_PUBLIC_API_URL=https://api.example.mn
 - **Салбар, Ажилтан (эрх), Ерөнхий тохиргоо (ханш)**
 - **Тайлан** (Excel татах), **Үйлдлийн лог**
 
-## Өгөгдлийн сан
-`supabase/migrations/0001_init.sql` — Supabase SQL Editor-т ажиллуулах эсвэл `supabase db push`.
-RLS асаалттай, policy байхгүй: зөвхөн Go API (service role / DB connection) хандана.
+## Аюулгүй байдал
+- Бүх хүснэгтэд RLS асаалттай, policy байхгүй: Supabase-ийн anon/public түлхүүрээр өгөгдөл уншигдахгүй, зөвхөн Go API (DB холболт) хандана.
+- Эрх: `admin` бүгдийг; `branch_staff` зөвхөн өөрийн салбарын ачаа, харилцагч; тохиргоо, лог, захиалга зөвхөн админ.
+- Эрхийг хүсэлт бүрт DB-ээс шалгана: ажилтныг идэвхгүй болгоход шууд хаагдана.
+- Бичих бүх үйлдэл `audit_logs`-д. QPay callback-д шууд итгэхгүй, QPay-ээс дахин шалгана.
+- `.env`, `.env.local` git-д орохгүй.
+
+## Тест
+```bash
+cd api && go test ./...
+```
 
 ## Үнэ бодох дүрэм
 `тооцох жин = max(бодит жин, урт×өргөн×өндөр / хуваагч)`

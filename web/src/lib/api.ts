@@ -108,7 +108,7 @@ const httpApi: Api = {
   dashboard: () => call("GET", "/admin/dashboard"),
 
   listParcels: (q) => call("GET", "/admin/parcels" + qs(q)),
-  getParcelByCode: (code) => call<Parcel | null>("GET", "/admin/parcels/by-code/" + encodeURIComponent(code)).catch((e) => {
+  getParcelByCode: (code) => call<Parcel | null>("GET", "/admin/parcel-by-code/" + encodeURIComponent(code)).catch((e) => {
     if (e instanceof ApiError && e.status === 404) return null;
     throw e;
   }),
