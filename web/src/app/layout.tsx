@@ -5,9 +5,13 @@ import "./globals.css";
 const manrope = Manrope({ subsets: ["latin", "cyrillic"], variable: "--font-manrope", weight: ["400", "500", "600", "700", "800"] });
 
 export const metadata: Metadata = {
-  title: "Найзууд Карго — Удирдлага",
-  description: "Найзууд Карго ачаа тээврийн удирдлагын систем",
+  title: "Найзууд Карго",
+  description: "Хятад, Япон, АНУ-аас захиалсан бараагаа трак кодоор хянаж, найдвартай хүлээн аваарай.",
+  manifest: "/manifest.webmanifest",
+  icons: { icon: "/icon-192.png", apple: "/apple-touch-icon.png" },
 };
+
+export const viewport = { themeColor: "#0b3d91" };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

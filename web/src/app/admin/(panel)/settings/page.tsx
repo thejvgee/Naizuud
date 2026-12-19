@@ -4,7 +4,8 @@ import { Plus, Trash2 } from "lucide-react";
 import { api } from "@/lib/api";
 import { useToast } from "@/lib/hooks";
 import type { Settings } from "@/lib/types";
-import { Button, Card, Field, Input, PageHeader } from "@/components/ui";
+import { Button, Card, Field, Input, PageHeader, Textarea } from "@/components/ui";
+import { DEFAULT_PROHIBITED } from "@/lib/ops-api";
 
 export default function SettingsPage() {
   const toast = useToast();
@@ -12,10 +13,16 @@ export default function SettingsPage() {
   const [cur, setCur] = useState("");
   useEffect(() => { api.getSettings().then(setS); }, []);
   if (!s) return <PageHeader title="Ерөнхий тохиргоо" />;
-  const o = s.ops ?? { storage_free_days: 14, storage_fee_per_day: 500, delivery_fee: 5000, referral_bonus: 2000 };
-  const setO = (k: keyof typeof o, v: number) => setS({ ...s, ops: { ...o, [k]: v } });
+  const o = {
+    storage_free_days: 14, storage_fee_per_day: 500, delivery_fee: 5000, referral_bonus: 2000, province_fee: 10000,
+    insurance_pct: 2, insurance_min: 2000, consolidation_fee: 3000, prohibited_items: DEFAULT_PROHIBITED, ...s.ops,
+  };
+  const setO = (k: keyof typeof o, v: number | string) => setS({ ...s, ops: { ...o, [k]: v } });
+  const legal = s.legal ?? { terms: "", privacy: "" };
 
-  const save = async () => { await api.saveSettings(s); toast("Хадгаллаа"); };
+  const save = async () => {
+    try { setS(await api.saveSettings(s)); toast("Хадгаллаа"); } catch (e) { toast((e as Error).message, "err"); }
+  };
 
   return (
     <>
@@ -55,6 +62,24 @@ export default function SettingsPage() {
             <Field label="Хадгалалтын төлбөр / хоног (₮)" hint="0 бол авахгүй"><Input type="number" min={0} value={o.storage_fee_per_day} onChange={(e) => setO("storage_fee_per_day", +e.target.value)} /></Field>
             <Field label="УБ дотор хүргэлтийн төлбөр (₮)"><Input type="number" min={0} value={o.delivery_fee} onChange={(e) => setO("delivery_fee", +e.target.value)} /></Field>
             <Field label="Найзаа урьсны урамшуулал (₮)" hint="Урьсан найз анх төлбөр төлөхөд түрийвчинд орно"><Input type="number" min={0} value={o.referral_bonus} onChange={(e) => setO("referral_bonus", +e.target.value)} /></Field>
+            <Field label="Орон нутгийн хүргэлтийн анхдагч төлбөр (₮)" hint="Хүргэлт бүр дээр засаж болно"><Input type="number" min={0} value={o.province_fee} onChange={(e) => setO("province_fee", +e.target.value)} /></Field>
+            <Field label="Ачаа нэгтгэх үйлчилгээ (₮)" hint="Нэгтгэсэн ачааны үнэ дээр нэмэгдэнэ"><Input type="number" min={0} value={o.consolidation_fee} onChange={(e) => setO("consolidation_fee", +e.target.value)} /></Field>
+          </div>
+        </Card>
+        <Card title="Даатгал, хориотой бараа">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Даатгал (мэдүүлсэн үнийн %)"><Input type="number" min={0} step="0.1" value={o.insurance_pct} onChange={(e) => setO("insurance_pct", +e.target.value)} /></Field>
+            <Field label="Даатгалын доод төлбөр (₮)"><Input type="number" min={0} value={o.insurance_min} onChange={(e) => setO("insurance_min", +e.target.value)} /></Field>
+            <Field label="Хориотой бараа (мөр бүрт нэг)" hint="Сайт, апп дээр харилцагчид харагдана" className="sm:col-span-2">
+              <Textarea value={o.prohibited_items} onChange={(e) => setO("prohibited_items", e.target.value)} className="min-h-40" />
+            </Field>
+          </div>
+        </Card>
+        <Card title="Хууль эрх зүй" className="xl:col-span-2">
+          <p className="mb-3 text-sm text-mut">Сайтын /terms, /privacy хуудсанд харагдана. Хоосон бол ерөнхий загвар харагдана. Хуульчаар хянуулахыг зөвлөж байна.</p>
+          <div className="grid gap-3 lg:grid-cols-2">
+            <Field label="Үйлчилгээний нөхцөл"><Textarea value={legal.terms} onChange={(e) => setS({ ...s, legal: { ...legal, terms: e.target.value } })} className="min-h-64" /></Field>
+            <Field label="Нууцлалын бодлого"><Textarea value={legal.privacy} onChange={(e) => setS({ ...s, legal: { ...legal, privacy: e.target.value } })} className="min-h-64" /></Field>
           </div>
         </Card>
       </div>

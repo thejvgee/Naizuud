@@ -48,6 +48,15 @@ export interface Profile {
   active: boolean;
   created_at: string;
   balance?: number;
+  username?: string | null;
+  discount_pct?: number;
+  totp_enabled?: boolean;
+  must_change_password?: boolean;
+  has_password?: boolean;
+  messenger_linked?: boolean;
+  /** Зөвхөн хадгалах үед: түр нууц үг, 2FA цэвэрлэх */
+  password?: string;
+  reset_totp?: boolean;
 }
 
 export interface Parcel {
@@ -75,6 +84,12 @@ export interface Parcel {
   storage_fee?: number; // одоо төлөх хадгалалтын төлбөр
   shipment_code?: string | null;
   shipment_eta?: string | null;
+  base_price?: number; // тээврийн үнэ (VIP хөнгөлөлтөөс өмнө)
+  declared_value?: number;
+  insured?: boolean;
+  insurance_fee?: number;
+  merged_into?: string | null;
+  extra_fee?: number; // нэгтгэх гэх мэт нэмэлт төлбөр
 }
 
 export interface ParcelEvent {
@@ -131,6 +146,9 @@ export interface Payment {
   ebarimt_lottery?: string | null;
   ebarimt_qr?: string | null;
   ebarimt_error?: string | null;
+  discount?: number;
+  promo_code?: string | null;
+  created_by?: string | null;
 }
 
 export interface Notification {
@@ -158,13 +176,21 @@ export interface Settings {
   order_service_fee_pct: number;
   company: { name: string; phone: string; facebook: string };
   ops?: OpsSettings;
+  legal?: Legal;
 }
+
+export interface Legal { terms: string; privacy: string }
 
 export interface OpsSettings {
   storage_free_days: number;
   storage_fee_per_day: number;
   delivery_fee: number;
   referral_bonus: number;
+  province_fee?: number;
+  insurance_pct?: number;
+  insurance_min?: number;
+  consolidation_fee?: number;
+  prohibited_items?: string;
 }
 
 export interface ParcelInput {
@@ -257,6 +283,10 @@ export interface Delivery {
   fee_paid: boolean;
   created_at: string;
   updated_at: string;
+  kind?: "ub" | "province";
+  province?: string;
+  carrier?: string;
+  waybill?: string;
 }
 
 export type ClaimType = "damaged" | "missing" | "wrong" | "late" | "other";
@@ -283,3 +313,87 @@ export interface Partner {
   active: boolean;
   created_at: string;
 }
+
+export interface CashTotals { cash: number; transfer: number; qpay: number; wallet: number; discount: number; count: number }
+export interface CashShift { from: string; to: string; totals: CashTotals; expected_cash: number; payments: Payment[] }
+export interface CashClosing {
+  id: string;
+  staff_id: string;
+  staff_name: string;
+  branch_id: string | null;
+  from_at: string;
+  to_at: string;
+  totals: CashTotals;
+  expected_cash: number;
+  counted_cash: number;
+  diff: number;
+  note: string;
+  created_at: string;
+}
+
+export interface Promo {
+  code: string;
+  kind: "percent" | "amount";
+  value: number;
+  min_amount: number;
+  max_uses: number | null;
+  per_customer: number;
+  valid_until: string | null;
+  active: boolean;
+  note: string;
+  created_at?: string;
+  used?: number;
+  discounted?: number;
+}
+
+export interface Expense {
+  id: string;
+  spent_on: string;
+  category: string;
+  amount: number;
+  note: string;
+  branch_id: string | null;
+  shipment_id: string | null;
+  created_by: string | null;
+  created_at: string;
+}
+
+export interface PnL {
+  from: string;
+  to: string;
+  revenue: Record<string, number>;
+  revenue_total: number;
+  delivery_fees: number;
+  discounts: number;
+  partner_cost: number;
+  expenses: Record<string, number>;
+  expense_total: number;
+  compensation: number;
+  referral: number;
+  profit: number;
+}
+
+export type ConsolidationStatus = "requested" | "done" | "cancelled";
+export interface Consolidation {
+  id: string;
+  customer_id: string;
+  parcel_ids: string[];
+  status: ConsolidationStatus;
+  note: string;
+  admin_note: string;
+  result_parcel_id: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface InboxItem {
+  id: number;
+  title: string;
+  body: string;
+  data: Record<string, unknown>;
+  read_at: string | null;
+  created_at: string;
+}
+
+export const PROVINCES = ["Архангай", "Баян-Өлгий", "Баянхонгор", "Булган", "Говь-Алтай", "Говьсүмбэр", "Дархан-Уул", "Дорноговь",
+  "Дорнод", "Дундговь", "Завхан", "Орхон", "Өвөрхангай", "Өмнөговь", "Сүхбаатар", "Сэлэнгэ", "Төв", "Увс", "Ховд", "Хөвсгөл", "Хэнтий"];

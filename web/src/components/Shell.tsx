@@ -3,9 +3,11 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import {
-  BarChart3, Bell, Boxes, Building2, ClipboardList, CreditCard, FileClock, Handshake, LayoutDashboard, LogOut, Menu,
-  MessageSquareWarning, Moon, Route as RouteIcon, ScanBarcode, Settings, ShoppingCart, Sun, Truck, UserCog, Users, Warehouse, X,
+  BarChart3, Bell, Boxes, Building2, ClipboardList, Combine, CreditCard, FileClock, Handshake, LayoutDashboard, LogOut, Menu,
+  MessageSquareWarning, Moon, Receipt, Route as RouteIcon, ScanBarcode, Settings, ShoppingCart, Sun, TicketPercent, Truck,
+  UserCircle, UserCog, Users, Wallet, Warehouse, X,
 } from "lucide-react";
+import { AccountDialog } from "./AccountDialog";
 import { cn } from "./ui";
 import { LookupProvider, ToastProvider } from "@/lib/hooks";
 import { api, isMock, token } from "@/lib/api";
@@ -17,17 +19,21 @@ const NAV: { href: string; label: string; icon: typeof Boxes; group?: string; ad
   { href: "/admin/receive", label: "Скан / хүлээн авах", icon: ScanBarcode },
   { href: "/admin/shipments", label: "Ачилт", icon: Warehouse },
   { href: "/admin/deliveries", label: "Хүргэлт", icon: Truck },
+  { href: "/admin/consolidations", label: "Нэгтгэх хүсэлт", icon: Combine },
   { href: "/admin/claims", label: "Гомдол", icon: MessageSquareWarning },
   { href: "/admin/orders", label: "Захиалга", icon: ShoppingCart , admin: true },
   { href: "/admin/payments", label: "Төлбөр", icon: CreditCard },
+  { href: "/admin/cash", label: "Касс", icon: Wallet },
   { href: "/admin/customers", label: "Харилцагч", icon: Users },
   { href: "/admin/notifications", label: "Мэдэгдэл", icon: Bell , admin: true },
+  { href: "/admin/promos", label: "Хөнгөлөлтийн код", icon: TicketPercent, admin: true },
   { href: "/admin/routes", label: "Чиглэл", icon: RouteIcon, group: "Тохиргоо" , admin: true },
   { href: "/admin/branches", label: "Салбар", icon: Building2 , admin: true },
   { href: "/admin/staff", label: "Ажилтан", icon: UserCog , admin: true },
   { href: "/admin/partners", label: "Түнш (API)", icon: Handshake , admin: true },
   { href: "/admin/settings", label: "Ерөнхий тохиргоо", icon: Settings , admin: true },
   { href: "/admin/reports", label: "Тайлан", icon: BarChart3, group: "Хяналт" , admin: true },
+  { href: "/admin/finance", label: "Зардал, ашиг", icon: Receipt, admin: true },
   { href: "/admin/audit", label: "Үйлдлийн лог", icon: FileClock , admin: true },
 ];
 
@@ -46,6 +52,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
   const [role, setRole] = useState<string>("admin");
   const [branch, setBranch] = useState<string | null>(null);
+  const [account, setAccount] = useState(false);
 
   useEffect(() => {
     if (!isMock && !token.get()) { router.replace("/admin/login"); return; }
@@ -55,6 +62,23 @@ export function Shell({ children }: { children: ReactNode }) {
     setDark(document.documentElement.classList.contains("dark"));
   }, [router]);
   useEffect(() => setOpen(false), [path]);
+
+  // 30 минут идэвхгүй байвал автоматаар гаргана (хэн нэгэн хүний компьютер дээр нээлттэй үлдээхээс хамгаална).
+  useEffect(() => {
+    if (!ready) return;
+    const KEY = "nz_last_active", LIMIT = 30 * 60 * 1000;
+    const mark = () => { try { localStorage.setItem(KEY, String(Date.now())); } catch {} };
+    mark();
+    const evs = ["pointerdown", "keydown", "scroll"] as const;
+    let last = 0;
+    const onAct = () => { const n = Date.now(); if (n - last > 15000) { last = n; mark(); } };
+    evs.forEach((e) => window.addEventListener(e, onAct, { passive: true }));
+    const t = setInterval(() => {
+      const v = Number(localStorage.getItem(KEY) || 0);
+      if (v && Date.now() - v > LIMIT) { token.clear(); router.replace("/admin/login"); }
+    }, 30000);
+    return () => { evs.forEach((e) => window.removeEventListener(e, onAct)); clearInterval(t); };
+  }, [ready, router]);
 
   const toggleTheme = () => {
     const d = !dark;
@@ -81,6 +105,9 @@ export function Shell({ children }: { children: ReactNode }) {
       <div className="mt-auto pt-4">
         <button onClick={toggleTheme} className="flex h-10 w-full items-center gap-3 rounded-lg px-3 text-sm text-blue-50/90 hover:bg-white/10">
           {dark ? <Sun size={18} /> : <Moon size={18} />}{dark ? "Цайвар горим" : "Бараан горим"}
+        </button>
+        <button onClick={() => setAccount(true)} className="flex h-10 w-full items-center gap-3 rounded-lg px-3 text-sm text-blue-50/90 hover:bg-white/10">
+          <UserCircle size={18} />Миний бүртгэл
         </button>
         <button onClick={() => { token.clear(); router.replace("/admin/login"); }} className="flex h-10 w-full items-center gap-3 rounded-lg px-3 text-sm text-blue-50/90 hover:bg-white/10">
           <LogOut size={18} />Гарах
@@ -125,6 +152,7 @@ export function Shell({ children }: { children: ReactNode }) {
             </div>
           )}
           <main className="mx-auto max-w-[1400px] p-4 md:p-8">{children}</main>
+          {account && <AccountDialog onClose={() => setAccount(false)} />}
         </div>
       </LookupProvider>
     </ToastProvider>

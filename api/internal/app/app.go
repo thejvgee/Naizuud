@@ -162,6 +162,7 @@ func (a *App) Handler() http.Handler {
 	mux.HandleFunc("PUT /admin/partners/{id}", admin(a.savePartner))
 
 	// Касс, хөнгөлөлт, зардал, нэгтгэх
+	mux.HandleFunc("POST /admin/promo-check", staff(a.adminPromoCheck))
 	mux.HandleFunc("GET /admin/cash/current", staff(a.cashCurrent))
 	mux.HandleFunc("POST /admin/cash/close", staff(a.cashClose))
 	mux.HandleFunc("GET /admin/cash/closings", staff(a.cashClosings))

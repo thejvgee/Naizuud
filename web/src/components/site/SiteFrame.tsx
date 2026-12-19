@@ -73,7 +73,11 @@ function Footer() {
           {b.map((x) => <span key={x.id}>{x.name} · {x.hours}</span>)}
         </div>
       </div>
-      <div className="border-t border-white/10 py-4 text-center text-xs text-blue-200/60">© {new Date().getFullYear()} Найзууд Карго</div>
+      <div className="flex flex-wrap justify-center gap-x-4 gap-y-1 border-t border-white/10 py-4 text-center text-xs text-blue-200/60">
+        <span>© {new Date().getFullYear()} Найзууд Карго</span>
+        <Link href="/terms" className="underline">Үйлчилгээний нөхцөл</Link>
+        <Link href="/privacy" className="underline">Нууцлалын бодлого</Link>
+      </div>
     </footer>
   );
 }

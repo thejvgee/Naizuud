@@ -36,6 +36,8 @@ export default function Receive() {
   const [cust, setCust] = useState<Profile | null>(null);
   const [ready, setReady] = useState<Parcel[]>([]);
   const [pick, setPick] = useState<Set<string>>(new Set());
+  const [promoCode, setPromoCode] = useState("");
+  const [promo, setPromo] = useState<{ code: string; discount: number; key: string } | null>(null);
   const [res, setRes] = useState<Resolved | null>(null);
   const ref = useRef<HTMLTextAreaElement>(null);
   const enterTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -143,17 +145,29 @@ export default function Receive() {
   };
 
   const chosen = ready.filter((p) => pick.has(p.id));
-  const due = chosen.filter((p) => !p.paid).reduce((s, p) => s + p.price + (p.storage_fee ?? 0), 0);
+  const gross = chosen.filter((p) => !p.paid).reduce((s, p) => s + p.price + (p.storage_fee ?? 0), 0);
+  const promoOk = promo && promo.key === chosen.filter((p) => !p.paid).map((p) => p.id).join(",") ? promo : null;
+  const due = gross - (promoOk?.discount ?? 0);
+  const checkPromo = async () => {
+    if (!cust || !promoCode.trim()) return;
+    const ids = chosen.filter((p) => !p.paid).map((p) => p.id);
+    try {
+      const r = await ops.promoCheck(cust.id, ids, promoCode.trim().toUpperCase());
+      setPromo({ code: promoCode.trim().toUpperCase(), discount: r.discount, key: ids.join(",") });
+      toast(`Хөнгөлөлт ${money(r.discount)}`);
+    } catch (e) { setPromo(null); toast((e as Error).message, "err"); }
+  };
 
   const deliver = async (method: PaymentMethod | null) => {
     if (!cust || !chosen.length) return;
     const unpaid = chosen.filter((p) => !p.paid);
-    if (method === "wallet" && unpaid.length) await ops.payWallet(cust.id, unpaid.map((p) => p.id));
-    else if (method && unpaid.length) await api.createPayment({ customer_id: cust.id, amount: due, method, parcel_ids: unpaid.map((p) => p.id) });
+    const code = promoOk?.code;
+    if (method === "wallet" && unpaid.length) await ops.payWallet(cust.id, unpaid.map((p) => p.id), code);
+    else if (method && unpaid.length) await api.createPayment({ customer_id: cust.id, amount: due, method, parcel_ids: unpaid.map((p) => p.id), promo_code: code });
     for (const p of chosen) { const f = finalOf(p); if (f) await api.updateParcel(p.id, { status_id: f.id, event_note: "Олгосон" }); }
     toast(`${chosen.length} ачаа олголоо`);
     lk.refresh();
-    setCust(null); setReady([]);
+    setCust(null); setReady([]); setPromo(null); setPromoCode("");
   };
 
   return (
@@ -249,7 +263,8 @@ export default function Receive() {
             <div className="mt-4">
               <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
                 <div><div className="text-2xl font-extrabold">{cust.customer_code} · {cust.phone}</div><div className="text-mut">{cust.name}{balance > 0 && ` · Түрийвч ${money(balance)}`}</div></div>
-                <div className="text-right"><div className="text-xs text-mut">Төлөх</div><div className="text-3xl font-extrabold text-accent">{money(due)}</div></div>
+                <div className="text-right"><div className="text-xs text-mut">Төлөх</div><div className="text-3xl font-extrabold text-accent">{money(due)}</div>
+                  {promoOk && <div className="text-xs text-emerald-600">{promoOk.code}: −{money(promoOk.discount)}</div>}</div>
               </div>
               {ready.length === 0 ? <p className="text-mut">Олгоход бэлэн ачаа алга.</p> : (
                 <div className="grid gap-2">
@@ -263,6 +278,12 @@ export default function Receive() {
                       <Badge tone={p.paid ? "green" : "orange"}>{p.paid ? "Төлсөн" : "Төлөөгүй"}</Badge>
                     </label>
                   ))}
+                  {gross > 0 && (
+                    <div className="mt-1 flex gap-2">
+                      <Input value={promoCode} onChange={(e) => setPromoCode(e.target.value.toUpperCase())} placeholder="Хөнгөлөлтийн код" className="w-48 font-mono" />
+                      <Button variant="outline" onClick={checkPromo} disabled={!promoCode.trim()}>Шалгах</Button>
+                    </div>
+                  )}
                   <div className="mt-2 flex flex-wrap gap-2">
                     {due > 0 ? <>
                       <Button variant="accent" onClick={() => deliver("cash")}>Бэлнээр авч олгох</Button>

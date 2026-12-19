@@ -10,11 +10,12 @@ import { useSession } from "@/components/site/session";
 import { QPayDialog } from "@/components/site/QPayDialog";
 import { Badge, Button, cn, Field, Input, Select, Textarea } from "@/components/ui";
 import { ClaimsTab, DeliveryTab, ParcelPhotos, PickupTab, WalletTab } from "@/components/site/MyOps";
+import { ConsolidateTab, InboxTab, InsurancePanel, ProfileExtras, Prohibited, PromoField } from "@/components/site/MyExtra";
 import { myOps } from "@/lib/ops-api";
 import type { OpsSettings } from "@/lib/types";
 
-type Tab = "parcels" | "register" | "pickup" | "delivery" | "wallet" | "claims" | "address" | "profile";
-const TAB_IDS: Tab[] = ["parcels", "register", "pickup", "delivery", "wallet", "claims", "address", "profile"];
+type Tab = "parcels" | "register" | "inbox" | "pickup" | "delivery" | "consolidate" | "wallet" | "claims" | "address" | "profile";
+const TAB_IDS: Tab[] = ["parcels", "register", "inbox", "pickup", "delivery", "consolidate", "wallet", "claims", "address", "profile"];
 type Filter = "all" | "transit" | "arrived" | "done";
 
 export default function MyPage() {
@@ -34,6 +35,7 @@ function My() {
   const [regCode, setRegCode] = useState("");
   const [routes, setRoutes] = useState<Route[]>([]);
   const [parcels, setParcels] = useState<Parcel[] | null>(null);
+  const [unread, setUnread] = useState(0);
   const toast = useToast();
 
   useEffect(() => { if (ready && !me) requireLogin(); }, [ready, me, requireLogin]);
@@ -45,6 +47,7 @@ function My() {
     if (!me) return;
     siteApi.myRoutes().then(setRoutes).catch(() => {});
     myOps.terms().then(setTerms).catch(() => {});
+    myOps.inbox().then((r) => setUnread(r.unread)).catch(() => {});
     reload();
   }, [me, reload]);
 
@@ -62,8 +65,10 @@ function My() {
   const TABS: { id: Tab; label: string }[] = [
     { id: "parcels", label: "Миний ачаа" },
     { id: "register", label: "Трак бүртгэх" },
+    { id: "inbox", label: unread ? `Мэдэгдэл (${unread})` : "Мэдэгдэл" },
     { id: "pickup", label: "Ачаа авах QR" },
     { id: "delivery", label: "Хүргэлт" },
+    { id: "consolidate", label: "Нэгтгэх" },
     { id: "wallet", label: "Түрийвч, төлбөр" },
     { id: "claims", label: "Гомдол" },
     { id: "address", label: "Агуулахын хаяг" },
@@ -93,13 +98,15 @@ function My() {
         </div>
       </div>
       <div className="mx-auto max-w-[1100px] px-4 py-6 md:px-6">
-        {tab === "parcels" && <Parcels routes={routes} parcels={parcels} reload={reload} initialTrack={sp.get("track") ?? ""} onRegister={(c) => { setRegCode(c); setTab("register"); }} />}
-        {tab === "register" && <Register routes={routes} initial={regCode} onDone={() => { setRegCode(""); reload(); setTab("parcels"); }} />}
+        {tab === "parcels" && <Parcels routes={routes} parcels={parcels} reload={reload} terms={terms} initialTrack={sp.get("track") ?? ""} onRegister={(c) => { setRegCode(c); setTab("register"); }} />}
+        {tab === "register" && <Register routes={routes} terms={terms} initial={regCode} onDone={() => { setRegCode(""); reload(); setTab("parcels"); }} />}
+        {tab === "inbox" && <InboxTab onRead={() => setUnread(0)} />}
+        {tab === "consolidate" && <ConsolidateTab routes={routes} parcels={parcels ?? []} fee={terms?.consolidation_fee ?? 0} reload={reload} />}
         {tab === "pickup" && <PickupTab me={me} routes={routes} parcels={parcels ?? []} />}
-        {tab === "delivery" && <DeliveryTab me={me} routes={routes} parcels={parcels ?? []} fee={terms?.delivery_fee ?? 0} />}
+        {tab === "delivery" && <DeliveryTab me={me} routes={routes} parcels={parcels ?? []} fee={terms?.delivery_fee ?? 0} provinceFee={terms?.province_fee ?? 0} />}
         {tab === "wallet" && <WalletTab me={me} bonus={terms?.referral_bonus ?? 0} />}
         {tab === "claims" && <ClaimsTab parcels={parcels ?? []} />}
-        {tab === "address" && <Addresses routes={routes} />}
+        {tab === "address" && <Addresses routes={routes} terms={terms} />}
         {tab === "profile" && <ProfileTab />}
       </div>
     </main>
@@ -108,8 +115,8 @@ function My() {
 
 /* ---------------- Миний ачаа ---------------- */
 
-function Parcels({ routes, parcels, reload, initialTrack, onRegister }: {
-  routes: Route[]; parcels: Parcel[] | null; reload: () => void; initialTrack: string; onRegister: (code: string) => void;
+function Parcels({ routes, parcels, reload, terms, initialTrack, onRegister }: {
+  routes: Route[]; parcels: Parcel[] | null; reload: () => void; terms: OpsSettings | null; initialTrack: string; onRegister: (code: string) => void;
 }) {
   const toast = useToast();
   const [filter, setFilter] = useState<Filter>("all");
@@ -119,6 +126,7 @@ function Parcels({ routes, parcels, reload, initialTrack, onRegister }: {
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [invoice, setInvoice] = useState<PayInvoice | null>(null);
   const [paying, setPaying] = useState(false);
+  const [promo, setPromo] = useState<{ code: string; discount: number; key: string } | null>(null);
   const rmap = useMemo(() => new Map(routes.map((r) => [r.id, r])), [routes]);
 
   const statusOf = useCallback((p: Parcel) => {
@@ -172,19 +180,22 @@ function Parcels({ routes, parcels, reload, initialTrack, onRegister }: {
   }, [parcels, group]);
   const payable = (parcels ?? []).filter((p) => !p.paid && p.price > 0);
   const selected = payable.filter((p) => sel.has(p.id));
-  const total = selected.reduce((a, p) => a + p.price + (p.storage_fee ?? 0), 0);
+  const gross = selected.reduce((a, p) => a + p.price + (p.storage_fee ?? 0), 0);
+  const selKey = selected.map((p) => p.id).join(",");
+  const promoOk = promo && promo.key === selKey ? promo : null;
+  const total = gross - (promoOk?.discount ?? 0);
   const [balance, setBalance] = useState(0);
   useEffect(() => { myOps.wallet().then((w) => setBalance(w.balance)).catch(() => {}); }, [parcels]);
   const payWallet = async () => {
     setPaying(true);
-    try { await myOps.payWallet(selected.map((p) => p.id)); setSel(new Set()); toast("Түрийвчээс төллөө", "ok"); reload(); }
+    try { await myOps.payWallet(selected.map((p) => p.id), promoOk?.code); setSel(new Set()); setPromo(null); toast("Түрийвчээс төллөө", "ok"); reload(); }
     catch (e) { toast((e as Error).message, "err"); }
     finally { setPaying(false); }
   };
 
   const pay = async () => {
     setPaying(true);
-    try { setInvoice(await siteApi.pay(selected.map((p) => p.id))); }
+    try { setInvoice(await siteApi.pay(selected.map((p) => p.id), promoOk?.code)); }
     catch (e) { toast((e as Error).message, "err"); }
     finally { setPaying(false); }
   };
@@ -240,7 +251,7 @@ function Parcels({ routes, parcels, reload, initialTrack, onRegister }: {
           <ul className="grid gap-3">
             {list.map((p) => (
               <ParcelCard key={p.id} p={p} info={statusOf(p)} open={open === p.id} onToggle={() => setOpen(open === p.id ? null : p.id)}
-                selectable={!p.paid && p.price > 0} selected={sel.has(p.id)}
+                selectable={!p.paid && p.price > 0} selected={sel.has(p.id)} terms={terms} onChanged={reload}
                 onSelect={(v) => setSel((s) => { const n = new Set(s); if (v) n.add(p.id); else n.delete(p.id); return n; })}
                 onDeleted={reload} />
             ))}
@@ -255,9 +266,11 @@ function Parcels({ routes, parcels, reload, initialTrack, onRegister }: {
                 onChange={(e) => setSel(e.target.checked ? new Set(payable.map((p) => p.id)) : new Set())} />
               Бүгдийг сонгох ({payable.length})
             </label>
+            <PromoField parcelIds={selected.map((p) => p.id)} onApply={(v) => setPromo(v ? { ...v, key: selKey } : null)} />
             <div className="ml-auto text-right">
               <div className="text-xs text-mut">Төлөх дүн</div>
               <div className="text-xl font-extrabold">{money(total)}</div>
+              {promoOk && <div className="text-xs text-emerald-600">{promoOk.code}: −{money(promoOk.discount)}</div>}
             </div>
             {balance > 0 && balance >= total && selected.length > 0 && (
               <Button variant="outline" disabled={paying} onClick={payWallet}>Түрийвчээс ({money(balance)})</Button>
@@ -272,9 +285,10 @@ function Parcels({ routes, parcels, reload, initialTrack, onRegister }: {
   );
 }
 
-function ParcelCard({ p, info, open, onToggle, selectable, selected, onSelect, onDeleted }: {
+function ParcelCard({ p, info, open, onToggle, selectable, selected, onSelect, onDeleted, terms, onChanged }: {
   p: Parcel; info: { r?: Route; idx: number; s?: Route["statuses"][number] };
   open: boolean; onToggle: () => void; selectable: boolean; selected: boolean; onSelect: (v: boolean) => void; onDeleted: () => void;
+  terms: OpsSettings | null; onChanged: () => void;
 }) {
   const toast = useToast();
   const [events, setEvents] = useState<ParcelEvent[] | null>(null);
@@ -304,6 +318,8 @@ function ParcelCard({ p, info, open, onToggle, selectable, selected, onSelect, o
             <span className="font-mono text-base font-bold break-all">{p.track_code}</span>
             <Badge tone={s?.is_final ? "green" : s?.is_arrived ? "orange" : "blue"}>{s?.name ?? "—"}</Badge>
             {p.price > 0 && (p.paid ? <Badge tone="green">Төлсөн</Badge> : <Badge tone="red">Төлөөгүй</Badge>)}
+            {p.merged_into && <Badge tone="gray">Нэгтгэгдсэн</Badge>}
+            {p.insured && <Badge tone="blue">Даатгалтай</Badge>}
           </div>
           <div className="mt-1 text-sm text-mut">{r?.name} · {dt(p.updated_at)}
             {p.shipment_code && !s?.is_arrived && !s?.is_final && <> · Ачилт {p.shipment_code}{p.shipment_eta && <b className="text-ink"> · хүрэх {p.shipment_eta}</b>}</>}
@@ -353,9 +369,13 @@ function ParcelCard({ p, info, open, onToggle, selectable, selected, onSelect, o
             {p.note && <><dt className="text-mut">Тэмдэглэл</dt><dd>{p.note}</dd></>}
             {s?.is_arrived && p.arrived_at && <><dt className="text-mut">Салбарт ирсэн</dt><dd>{dt(p.arrived_at)}</dd></>}
             {!!p.storage_fee && <><dt className="text-mut">Хадгалалтын төлбөр</dt><dd className="text-accent">{money(p.storage_fee)}</dd></>}
+            {!!p.base_price && p.base_price !== p.price && <><dt className="text-mut">Тээврийн үнэ</dt><dd>{money(p.base_price)}</dd></>}
+            {!!p.insurance_fee && <><dt className="text-mut">Даатгал</dt><dd>{money(p.insurance_fee)}</dd></>}
+            {!!p.extra_fee && <><dt className="text-mut">Нэгтгэх үйлчилгээ</dt><dd>{money(p.extra_fee)}</dd></>}
             {canDelete && <dd className="col-span-2 pt-2"><Button variant="ghost" size="sm" onClick={del} className="text-red-600"><Trash2 size={14} />Бүртгэл устгах</Button></dd>}
           </dl>
           <ParcelPhotos parcelId={p.id} />
+          {!p.merged_into && <InsurancePanel p={p} terms={terms} locked={!!(s?.is_arrived || s?.is_final || p.paid)} onSaved={onChanged} />}
         </div>
       )}
     </li>
@@ -364,7 +384,7 @@ function ParcelCard({ p, info, open, onToggle, selectable, selected, onSelect, o
 
 /* ---------------- Трак бүртгэх ---------------- */
 
-function Register({ routes, initial, onDone }: { routes: Route[]; initial: string; onDone: () => void }) {
+function Register({ routes, terms, initial, onDone }: { routes: Route[]; terms: OpsSettings | null; initial: string; onDone: () => void }) {
   const toast = useToast();
   const [codes, setCodes] = useState(initial);
   const [rid, setRid] = useState("");
@@ -407,13 +427,15 @@ function Register({ routes, initial, onDone }: { routes: Route[]; initial: strin
         <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Жишээ нь: гутал, 2 ширхэг" maxLength={200} />
       </Field>
       <Button disabled={busy || !route}><Plus size={16} />{busy ? "Бүртгэж байна…" : "Бүртгэх"}</Button>
+      <p className="text-xs text-mut">Үнэтэй бараа бол бүртгэсний дараа «Миний ачаа» → ачаагаа дарж барааны үнэ, даатгалаа оруулна уу.</p>
+      <Prohibited terms={terms} className="p-4" />
     </form>
   );
 }
 
 /* ---------------- Агуулахын хаяг ---------------- */
 
-function Addresses({ routes }: { routes: Route[] }) {
+function Addresses({ routes, terms }: { routes: Route[]; terms: OpsSettings | null }) {
   const toast = useToast();
   const [copied, setCopied] = useState<string | null>(null);
   const copy = async (id: string, text: string) => {
@@ -437,6 +459,7 @@ function Addresses({ routes }: { routes: Route[] }) {
           </div>
         ))}
       </div>
+      <Prohibited terms={terms} />
     </div>
   );
 }
@@ -459,6 +482,7 @@ function ProfileTab() {
   return (
     <form onSubmit={save} className="grid max-w-xl gap-4 rounded-2xl border border-line bg-panel p-5 md:p-6">
       <h2 className="text-xl font-bold">Профайл</h2>
+      {me && <ProfileExtras me={me} />}
       <Field label="Утас"><Input value={me?.phone ?? ""} disabled /></Field>
       <Field label="Нэр"><Input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} /></Field>
       <Field label="Ачаа авах салбар">

@@ -334,19 +334,34 @@ func (a *App) savePromo(w http.ResponseWriter, r *http.Request) error {
 
 // myPromoCheck: харилцагч төлөхөөс өмнө кодын хөнгөлөлтийг урьдчилан харна.
 func (a *App) myPromoCheck(w http.ResponseWriter, r *http.Request) error {
+	return a.promoCheck(w, r, actorOf(r).ID)
+}
+
+// adminPromoCheck: касс дээр харилцагчийн ачаанд код хэрэглэхэд хөнгөлөлтийг урьдчилан харуулна.
+func (a *App) adminPromoCheck(w http.ResponseWriter, r *http.Request) error {
+	return a.promoCheck(w, r, "")
+}
+
+func (a *App) promoCheck(w http.ResponseWriter, r *http.Request, customerID string) error {
 	var in struct {
-		Code      string   `json:"code"`
-		ParcelIDs []string `json:"parcel_ids"`
+		Code       string   `json:"code"`
+		ParcelIDs  []string `json:"parcel_ids"`
+		CustomerID string   `json:"customer_id"`
 	}
 	if err := readJSON(r, &in); err != nil {
 		return err
 	}
-	ac := actorOf(r)
-	_, total, err := a.parcelCharges(r.Context(), a.db, in.ParcelIDs, ac.ID, nil)
+	if customerID == "" {
+		customerID = in.CustomerID
+	}
+	if customerID == "" {
+		return errf(400, "Харилцагч сонгоно уу")
+	}
+	_, total, err := a.parcelCharges(r.Context(), a.db, in.ParcelIDs, customerID, nil)
 	if err != nil {
 		return err
 	}
-	d, _, err := a.applyPromo(r.Context(), a.db, in.Code, ac.ID, total)
+	d, _, err := a.applyPromo(r.Context(), a.db, in.Code, customerID, total)
 	if err != nil {
 		return err
 	}
@@ -369,8 +384,11 @@ type Expense struct {
 
 const expenseCols = `id::text, to_char(spent_on, 'YYYY-MM-DD'), category, amount::float8, note, branch_id::text, shipment_id::text, created_by::text, created_at`
 
-// monthRange: ?from=YYYY-MM-DD&to=YYYY-MM-DD (хоосон бол энэ сар).
+// monthRange: ?month=YYYY-MM эсвэл ?from=YYYY-MM-DD&to=YYYY-MM-DD (хоосон бол энэ сар).
 func monthRange(r *http.Request) (string, string) {
+	if m, err := time.ParseInLocation("2006-01", r.URL.Query().Get("month"), ubTZ); err == nil {
+		return m.Format("2006-01-02"), m.AddDate(0, 1, -1).Format("2006-01-02")
+	}
 	from, to := r.URL.Query().Get("from"), r.URL.Query().Get("to")
 	now := time.Now().In(ubTZ)
 	if _, err := time.Parse("2006-01-02", from); err != nil {

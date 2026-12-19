@@ -24,9 +24,22 @@ export function ProfileDialog({ value, onChange, onClose, onSaved, staff }: {
       footer={<><Button variant="outline" onClick={onClose}>Болих</Button><Button onClick={save}>Хадгалах</Button></>}>
       <div className="grid gap-3">
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Утас"><Input value={p.phone} inputMode="tel" onChange={(e) => onChange({ ...p, phone: e.target.value })} /></Field>
+          <Field label={staff ? "Утас (заавал биш)" : "Утас"}><Input value={p.phone} inputMode="tel" onChange={(e) => onChange({ ...p, phone: e.target.value })} /></Field>
           <Field label="Нэр"><Input value={p.name} onChange={(e) => onChange({ ...p, name: e.target.value })} /></Field>
         </div>
+        {staff && (
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Нэвтрэх нэр" hint="Латин жижиг үсэг, тоо, . _ -">
+              <Input value={p.username ?? ""} autoCapitalize="none" onChange={(e) => onChange({ ...p, username: e.target.value.toLowerCase() })} />
+            </Field>
+            <Field label={p.id ? "Нууц үг шинэчлэх (заавал биш)" : "Түр нууц үг"} hint="Анх нэвтрэхдээ өөрөө солино. 10+ тэмдэгт, үсэг ба тоо.">
+              <Input type="text" autoComplete="off" value={p.password ?? ""} onChange={(e) => onChange({ ...p, password: e.target.value || undefined })} />
+            </Field>
+          </div>
+        )}
+        {staff && p.id && p.totp_enabled && role === "admin" && (
+          <Switch checked={!!p.reset_totp} onChange={(v) => onChange({ ...p, reset_totp: v })} label="2FA-г цэвэрлэх (утсаа гээсэн бол)" />
+        )}
         {staff && (
           <Field label="Эрх" hint="Салбарын ажилтан зөвхөн өөрийн салбарын ачааг хүлээн авч, олгоно.">
             <Select value={p.role} onChange={(e) => onChange({ ...p, role: e.target.value as Profile["role"] })}>
@@ -41,7 +54,13 @@ export function ProfileDialog({ value, onChange, onClose, onSaved, staff }: {
             {lk.branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
           </Select>
         </Field>
-        {p.customer_code && <p className="text-sm text-mut">Харилцагчийн код: <b className="text-ink">{p.customer_code}</b></p>}
+        {p.customer_code && <p className="text-sm text-mut">Харилцагчийн код: <b className="text-ink">{p.customer_code}</b>{p.messenger_linked && " · Messenger холбосон"}</p>}
+        {!staff && role === "admin" && (
+          <Field label="VIP хөнгөлөлт (%)" hint="Тээврийн үнээс байнга хасагдана. Төлөөгүй ачааны үнэ шууд шинэчлэгдэнэ.">
+            <Input type="number" min={0} max={100} step={0.5} value={p.discount_pct ?? 0}
+              onChange={(e) => onChange({ ...p, discount_pct: Math.min(100, Math.max(0, Number(e.target.value) || 0)) })} />
+          </Field>
+        )}
         {p.id && p.role === "customer" && <WalletPanel customerId={p.id} canAdjust={role === "admin"} />}
         <Switch checked={p.active} onChange={(v) => onChange({ ...p, active: v })} label={p.active ? "Идэвхтэй" : "Хаагдсан"} />
       </div>

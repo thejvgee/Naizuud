@@ -43,7 +43,7 @@ export default function Customers() {
               <tr key={c.id}>
                 <td><b>{c.customer_code}</b></td>
                 <td>{c.phone}</td>
-                <td>{c.name || <span className="text-mut">—</span>}{!c.active && <Badge tone="red" className="ml-1">Хаагдсан</Badge>}</td>
+                <td>{c.name || <span className="text-mut">—</span>}{!!c.discount_pct && <Badge tone="orange" className="ml-1">VIP {c.discount_pct}%</Badge>}{!c.active && <Badge tone="red" className="ml-1">Хаагдсан</Badge>}</td>
                 <td className="text-mut">{lk.branch(c.branch_id)?.name}</td>
                 <td><Link className="font-semibold text-brand underline dark:text-blue-300" href={`/admin/parcels?q=${c.phone}`}>{s?.n ?? 0}</Link></td>
                 <td>{s?.ready ? <Badge tone="orange">{s.ready}</Badge> : "—"}</td>

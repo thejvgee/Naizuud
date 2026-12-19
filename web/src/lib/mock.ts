@@ -9,6 +9,7 @@ import type {
 } from "./types";
 import { chargeableKg, orderTotal, parcelPrice } from "./pricing";
 import { normCode, normPhone } from "./format";
+import { ApiError } from "./errors";
 
 interface DB {
   branches: Branch[];
@@ -21,6 +22,7 @@ interface DB {
   notifications: Notification[];
   audit: AuditLog[];
   settings: Settings;
+  passwords?: Record<string, string>;
   seq: number;
 }
 
@@ -73,8 +75,8 @@ function seed(): DB {
       st("Олгосон", "Хүлээлгэн өгсөн", 6, { is_final: true, notify: false }),
     ],
   };
-  const admin: Profile = { id: uid(), phone: "99000001", name: "Админ", role: "admin", customer_code: null, branch_id: null, active: true, created_at: ago(60) };
-  const staff: Profile = { id: uid(), phone: "99000002", name: "Салбарын ажилтан", role: "branch_staff", customer_code: null, branch_id: br.id, active: true, created_at: ago(50) };
+  const admin: Profile = { id: uid(), phone: "99000001", name: "Админ", role: "admin", customer_code: null, branch_id: null, active: true, created_at: ago(60), username: "admin" };
+  const staff: Profile = { id: uid(), phone: "99000002", name: "Салбарын ажилтан", role: "branch_staff", customer_code: null, branch_id: br.id, active: true, created_at: ago(50), username: "salbar" };
   const names = ["Болд", "Сараа", "Тэмүүлэн", "Номин", "Ганбаатар", "Оюунаа", "Энхжин", "Бат-Эрдэнэ"];
   const customers: Profile[] = names.map((name, i) => ({
     id: uid(), phone: `9911${String(2233 + i * 1111).slice(-4)}`, name, role: "customer",
@@ -172,13 +174,42 @@ function findOrCreateCustomer(phone: string): Profile {
   return c;
 }
 
+const MOCK_2FA = "Туршилтын горимд 2FA ажиллахгүй. Go API-тай ажиллуулна уу.";
+function mockPolicy(pw: string, username: string) {
+  if (pw.length < 10) throw new Error("Нууц үг дор хаяж 10 тэмдэгт байна");
+  if (!/[A-Za-zА-Яа-яӨөҮүЁё]/.test(pw) || !/[0-9]/.test(pw)) throw new Error("Нууц үгэнд үсэг, тоо хоёулаа орно");
+  const l = pw.toLowerCase();
+  if (l.includes("admin") || l.includes("naizuud") || (username && l.includes(username.toLowerCase()))) throw new Error("Нууц үгэнд нэвтрэх нэр, «admin», «naizuud» орж болохгүй");
+}
 export const mockApi: Api = {
-  async requestOtp() { await delay(null); },
-  async verifyOtp(phone) {
-    const p = load().profiles.find((x) => x.phone === normPhone(phone) && x.role !== "customer");
-    if (!p) throw new Error("Энэ дугаар ажилтны эрхгүй байна");
+  async staffLogin(username, password) {
+    const d = load();
+    const u = username.trim().toLowerCase();
+    const p = d.profiles.find((x) => x.role !== "customer" && (x.username ?? (x.role === "admin" ? "admin" : "")) === u);
+    const stored = p ? d.passwords?.[p.id] : undefined;
+    if (!p || !p.active) throw new ApiError(401, "Нэвтрэх нэр эсвэл нууц үг буруу");
+    if (!stored) {
+      if (password !== "admin") throw new ApiError(401, "Нэвтрэх нэр эсвэл нууц үг буруу");
+      return delay({ password_change_required: true as const, change_token: "mockchange-" + p.id, username: u });
+    }
+    if (stored !== password) throw new ApiError(401, "Нэвтрэх нэр эсвэл нууц үг буруу");
     return delay({ token: "mock-" + p.id, profile: p });
   },
+  async staffPassword({ change_token, old_password, new_password }) {
+    const d = load();
+    const id = change_token?.startsWith("mockchange-") ? change_token.slice(11) : ME().id;
+    const p = d.profiles.find((x) => x.id === id);
+    if (!p) throw new ApiError(401, "Дахин нэвтэрнэ үү");
+    if (!change_token && d.passwords?.[id] && d.passwords[id] !== old_password) throw new ApiError(400, "Хуучин нууц үг буруу");
+    mockPolicy(new_password, p.username ?? "");
+    d.passwords = { ...(d.passwords ?? {}), [id]: new_password };
+    audit("password.change", "profile", id);
+    save();
+    return delay({ token: "mock-" + id, profile: p });
+  },
+  async totpSetup() { throw new ApiError(400, MOCK_2FA); },
+  async totpEnable() { throw new ApiError(400, MOCK_2FA); },
+  async totpDisable() { throw new ApiError(400, MOCK_2FA); },
   async me() { return delay(ME()); },
 
   async dashboard() {
@@ -360,10 +391,19 @@ export const mockApi: Api = {
   },
   async saveProfile(p) {
     const d = load();
-    const phone = normPhone(p.phone);
-    if (phone.length !== 8) throw new Error("Утасны дугаар 8 оронтой байна");
-    if (d.profiles.some((x) => x.phone === phone && x.id !== p.id)) throw new Error("Энэ дугаар бүртгэлтэй байна");
-    const prof = { ...p, phone, id: p.id || uid(), created_at: p.created_at || now() };
+    const phone = normPhone(p.phone ?? "");
+    const isStaff = p.role !== "customer";
+    if (phone.length !== 8 && !(isStaff && phone === "")) throw new Error("Утасны дугаар 8 оронтой байна");
+    if (phone && d.profiles.some((x) => x.phone === phone && x.id !== p.id)) throw new Error("Энэ дугаар бүртгэлтэй байна");
+    const username = p.username?.trim().toLowerCase() || null;
+    if (isStaff && !username) throw new Error("Ажилтны нэвтрэх нэр оруулна уу");
+    if (username && d.profiles.some((x) => x.username === username && x.id !== p.id)) throw new Error("Энэ нэвтрэх нэр бүртгэлтэй байна");
+    if (isStaff && !p.id && !p.password) throw new Error("Түр нууц үг оруулна уу");
+    if (p.password) mockPolicy(p.password, username ?? "");
+    const { password, reset_totp: _r, ...rest } = p;
+    void _r;
+    const prof: Profile = { ...rest, phone, username, id: p.id || uid(), created_at: p.created_at || now() };
+    if (password) d.passwords = { ...(d.passwords ?? {}), [prof.id]: password };
     if (prof.role === "customer" && !prof.customer_code) prof.customer_code = "NZ" + d.seq++;
     const i = d.profiles.findIndex((x) => x.id === prof.id);
     if (i >= 0) d.profiles[i] = prof; else d.profiles.push(prof);

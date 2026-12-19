@@ -103,7 +103,15 @@ export function ParcelDialog({ parcel, onClose, onSaved }: { parcel: Parcel | nu
         </div>
         <div className="rounded-lg bg-muted p-3 text-sm md:col-span-2">
           Эзэлхүүн жин <b>{kg(vol)}</b> · Тооцох жин <b>{kg(ck)}</b> · {route && <>Үнэ {money(route.price_per_kg)}/кг, доод {money(route.min_fee)} · </>}
-          Төлбөр <b className="text-accent">{money(price)}</b>
+          Тээвэр <b className="text-accent">{money(price)}</b>
+          {p.id && (p.price !== p.base_price || !!p.insurance_fee || !!p.extra_fee) && (
+            <div className="mt-1 text-xs">
+              {!!p.insurance_fee && <>Даатгал {money(p.insurance_fee)} (мэдүүлсэн {money(p.declared_value)}) · </>}
+              {!!p.extra_fee && <>Нэмэлт {money(p.extra_fee)} · </>}
+              Хадгалсан нийт үнэ <b>{money(p.price)}</b> (VIP хөнгөлөлт орсон)
+            </div>
+          )}
+          {p.merged_into && <div className="mt-1 text-xs font-semibold">Энэ ачаа өөр ачаанд нэгтгэгдсэн тул тусдаа төлбөргүй.</div>}
         </div>
         <Field label="Тавиурын байршил" hint="Жишээ: A-12. УБ-д хүлээн авахдаа оноох"><Input value={p.shelf ?? ""} onChange={(e) => set("shelf", e.target.value.toUpperCase())} placeholder="A-12" /></Field>
         <div className="grid content-end gap-1 text-sm text-mut">

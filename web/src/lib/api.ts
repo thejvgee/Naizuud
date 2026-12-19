@@ -3,6 +3,7 @@ import type {
   Payment, PaymentMethod, Profile, Route, Settings,
 } from "./types";
 import { mockApi } from "./mock";
+import { ApiError } from "./errors";
 
 export interface DashboardStats {
   parcels_total: number;
@@ -17,6 +18,10 @@ export interface DashboardStats {
   daily: { date: string; parcels: number; revenue: number }[];
 }
 
+export type StaffLoginResult =
+  | { token: string; profile: Profile; password_change_required?: undefined }
+  | { password_change_required: true; change_token: string; username: string };
+
 export interface ImportResult { created: number; updated: number; errors: { row: number; message: string }[] }
 
 /**
@@ -24,8 +29,11 @@ export interface ImportResult { created: number; updated: number; errors: { row:
  * NEXT_PUBLIC_API_MODE=mock үед браузерын localStorage дээр ажиллах туршилтын хувилбар.
  */
 export interface Api {
-  requestOtp(phone: string): Promise<void>;
-  verifyOtp(phone: string, code: string): Promise<{ token: string; profile: Profile }>;
+  staffLogin(username: string, password: string, totp?: string): Promise<StaffLoginResult>;
+  staffPassword(p: { change_token?: string; old_password?: string; new_password: string }): Promise<{ token: string; profile: Profile }>;
+  totpSetup(): Promise<{ secret: string; uri: string }>;
+  totpEnable(code: string): Promise<Profile>;
+  totpDisable(password: string): Promise<Profile>;
   me(): Promise<Profile>;
 
   dashboard(): Promise<DashboardStats>;
@@ -54,8 +62,8 @@ export interface Api {
   orderToParcel(id: string, track_code: string): Promise<Parcel>;
 
   listPayments(): Promise<Payment[]>;
-  createPayment(p: { customer_id: string; amount: number; method: PaymentMethod; parcel_ids: string[]; order_id?: string | null }): Promise<Payment>;
-  qpayInvoice(p: { customer_id: string; parcel_ids: string[] }): Promise<{ invoice_id: string; qr_text: string; amount: number }>;
+  createPayment(p: { customer_id: string; amount: number; method: PaymentMethod; parcel_ids: string[]; order_id?: string | null; promo_code?: string }): Promise<Payment>;
+  qpayInvoice(p: { customer_id: string; parcel_ids: string[]; promo_code?: string }): Promise<{ invoice_id: string; qr_text: string; amount: number }>;
 
   listNotifications(): Promise<Notification[]>;
   sendNotification(n: Pick<Notification, "title" | "body" | "target" | "target_id">): Promise<Notification>;
@@ -75,9 +83,7 @@ export const token = {
   clear: () => localStorage.removeItem(TOKEN_KEY),
 };
 
-export class ApiError extends Error {
-  constructor(public status: number, message: string) { super(message); }
-}
+export { ApiError };
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(BASE + path, {
@@ -87,8 +93,13 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
   });
   if (!res.ok) {
     let msg = res.statusText;
-    try { msg = (await res.json()).error || msg; } catch {}
-    throw new ApiError(res.status, msg);
+    let data: Record<string, unknown> = {};
+    try { data = await res.json(); msg = (data.error as string) || msg; } catch {}
+    if (res.status === 401 && token.get() && !path.startsWith("/auth/")) {
+      token.clear();
+      if (typeof window !== "undefined" && location.pathname.startsWith("/admin") && !location.pathname.startsWith("/admin/login")) location.replace("/admin/login");
+    }
+    throw new ApiError(res.status, msg, data);
   }
   return res.status === 204 ? (undefined as T) : res.json();
 }
@@ -101,8 +112,11 @@ const qs = (o: object) => {
 };
 
 const httpApi: Api = {
-  requestOtp: (phone) => call("POST", "/auth/otp", { phone }),
-  verifyOtp: (phone, code) => call("POST", "/auth/verify", { phone, code }),
+  staffLogin: (username, password, totp) => call("POST", "/auth/staff/login", { username, password, totp }),
+  staffPassword: (p) => call("POST", "/auth/staff/password", p),
+  totpSetup: () => call("POST", "/me/totp/setup", {}),
+  totpEnable: (code) => call("POST", "/me/totp/enable", { code }),
+  totpDisable: (password) => call("POST", "/me/totp/disable", { password }),
   me: () => call("GET", "/me"),
 
   dashboard: () => call("GET", "/admin/dashboard"),

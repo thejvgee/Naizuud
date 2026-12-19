@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import QRCode from "qrcode";
 import { Copy, Gift, RefreshCw } from "lucide-react";
 import { CLAIM_STATUS, CLAIM_TYPE, DELIVERY_STATUS, EBARIMT_STATUS, WALLET_REASON, myOps } from "@/lib/ops-api";
-import type { Claim, ClaimType, Delivery, Parcel, Payment, Photo, Profile, Route, Wallet } from "@/lib/types";
+import { PROVINCES, type Claim, type ClaimType, type Delivery, type Parcel, type Payment, type Photo, type Profile, type Route, type Wallet } from "@/lib/types";
 import { dt, money, PAYMENT_METHOD_LABEL, PAYMENT_STATUS_LABEL } from "@/lib/format";
 import { useToast } from "@/lib/hooks";
 import { Badge, Button, Field, Input, Select, Textarea } from "@/components/ui";
@@ -76,13 +76,15 @@ export function PickupTab({ me, routes, parcels }: { me: Profile; routes: Route[
 }
 
 /* ---------- Хүргэлт ---------- */
-export function DeliveryTab({ me, routes, parcels, fee }: { me: Profile; routes: Route[]; parcels: Parcel[]; fee: number }) {
+export function DeliveryTab({ me, routes, parcels, fee, provinceFee }: { me: Profile; routes: Route[]; parcels: Parcel[]; fee: number; provinceFee: number }) {
   const toast = useToast();
   const [list, setList] = useState<Delivery[] | null>(null);
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [address, setAddress] = useState("");
   const [phone, setPhone] = useState(me.phone);
   const [note, setNote] = useState("");
+  const [kind, setKind] = useState<"ub" | "province">("ub");
+  const [province, setProvince] = useState("");
   const load = useCallback(() => myOps.deliveries().then(setList).catch(() => setList([])), []);
   useEffect(() => { load(); }, [load]);
 
@@ -92,9 +94,10 @@ export function DeliveryTab({ me, routes, parcels, fee }: { me: Profile; routes:
 
   const submit = async () => {
     if (!sel.size) return toast("Хүргүүлэх ачаагаа сонгоно уу", "err");
+    if (kind === "province" && !province) return toast("Аймгаа сонгоно уу", "err");
     if (address.trim().length < 10) return toast("Хаягаа дэлгэрэнгүй бичнэ үү", "err");
     try {
-      await myOps.requestDelivery({ parcel_ids: [...sel], address: address.trim(), phone, note });
+      await myOps.requestDelivery({ parcel_ids: [...sel], address: address.trim(), phone, note, kind, province: kind === "province" ? province : "" });
       toast("Хүргэлтийн хүсэлт илгээлээ", "ok");
       setSel(new Set()); setNote(""); load();
     } catch (e) { toast((e as Error).message, "err"); }
@@ -106,8 +109,17 @@ export function DeliveryTab({ me, routes, parcels, fee }: { me: Profile; routes:
   return (
     <div className="grid gap-5 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
       <div className={card}>
-        <h2 className="text-lg font-bold">Гэрт хүргүүлэх</h2>
-        <p className="mt-1 text-sm text-mut">УБ-д ирсэн, төлбөр төлөгдсөн ачаа. Хүргэлтийн төлбөр {money(fee)}, жолоочид төлнө.</p>
+        <h2 className="text-lg font-bold">Хүргүүлэх</h2>
+        <div className="mt-3 grid grid-cols-2 gap-1 rounded-xl bg-muted p-1 text-sm font-semibold">
+          {([["ub", "Улаанбаатар дотор"], ["province", "Орон нутаг руу"]] as const).map(([k, l]) => (
+            <button key={k} type="button" onClick={() => setKind(k)} className={kind === k ? "rounded-lg bg-panel py-2 shadow" : "py-2 text-mut"}>{l}</button>
+          ))}
+        </div>
+        <p className="mt-2 text-sm text-mut">
+          {kind === "ub"
+            ? <>УБ-д ирсэн, төлбөр төлөгдсөн ачаа. Хүргэлтийн төлбөр {money(fee)}, жолоочид төлнө.</>
+            : <>Аймгийн төв рүү унаа, шуудангаар илгээнэ. Төлбөр ойролцоогоор {money(provinceFee)} (жин, газраас хамаарч өөрчлөгдөж болно), илгээмжийн дугаарыг мэдэгдэнэ.</>}
+        </p>
         {eligible.length === 0 ? <p className="mt-4 text-sm text-mut">Хүргүүлэх боломжтой ачаа алга.</p> : (
           <div className="mt-4 grid gap-3">
             <div className="grid gap-1.5">
@@ -118,7 +130,17 @@ export function DeliveryTab({ me, routes, parcels, fee }: { me: Profile; routes:
                 </label>
               ))}
             </div>
-            <Field label="Хаяг"><Textarea value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Дүүрэг, хороо, байр, орц, тоот" className="min-h-20" /></Field>
+            {kind === "province" && (
+              <Field label="Аймаг">
+                <Select value={province} onChange={(e) => setProvince(e.target.value)}>
+                  <option value="">Сонгох</option>
+                  {PROVINCES.map((p) => <option key={p}>{p}</option>)}
+                </Select>
+              </Field>
+            )}
+            <Field label={kind === "ub" ? "Хаяг" : "Сум, хүлээн авах хаяг / унааны зогсоол"}>
+              <Textarea value={address} onChange={(e) => setAddress(e.target.value)} placeholder={kind === "ub" ? "Дүүрэг, хороо, байр, орц, тоот" : "Мөрөн сум, 5-р баг, ... эсвэл автобусны буудлаас авна"} className="min-h-20" />
+            </Field>
             <Field label="Утас"><Input value={phone} inputMode="tel" onChange={(e) => setPhone(e.target.value)} /></Field>
             <Field label="Нэмэлт"><Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Орцны код, цаг" /></Field>
             <Button variant="accent" onClick={submit}>Хүсэлт илгээх</Button>
@@ -135,7 +157,8 @@ export function DeliveryTab({ me, routes, parcels, fee }: { me: Profile; routes:
                   <Badge tone={d.status === "delivered" ? "green" : d.status === "cancelled" ? "gray" : "orange"}>{DELIVERY_STATUS[d.status]}</Badge>
                   <span className="text-xs text-mut">{dt(d.created_at)}</span>
                 </div>
-                <p className="mt-2">{d.address}</p>
+                <p className="mt-2">{d.kind === "province" && <b>{d.province}: </b>}{d.address}</p>
+                {(d.carrier || d.waybill) && <p className="mt-1">Тээвэр: <b>{d.carrier}</b>{d.waybill && <> · <span className="font-mono">{d.waybill}</span></>}</p>}
                 <p className="mt-1 font-mono text-xs text-mut">{d.parcel_ids.map(code).join(", ")}</p>
                 {d.driver && <p className="mt-1">Жолооч: <b>{d.driver}</b></p>}
                 {d.status === "requested" && <Button size="sm" variant="ghost" className="mt-1 text-red-600" onClick={() => cancel(d.id)}>Цуцлах</Button>}

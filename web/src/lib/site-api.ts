@@ -1,6 +1,6 @@
 // Харилцагчийн вэбийн API (Go-ийн /public/*, /my/* route-ууд)
 import type { Branch, Parcel, ParcelEvent, Profile, Route, Settings } from "./types";
-import { ApiError } from "./api";
+import { ApiError } from "./errors";
 import { mockSite } from "./mock";
 
 export type TrackResult =
@@ -31,7 +31,7 @@ export interface SiteApi {
   register(p: { track_code: string; route_id: string; note: string }): Promise<Parcel>;
   remove(id: string): Promise<void>;
   saveProfile(p: { name: string; branch_id: string | null }): Promise<Profile>;
-  pay(parcel_ids: string[]): Promise<PayInvoice>;
+  pay(parcel_ids: string[], promo_code?: string): Promise<PayInvoice>;
   paymentStatus(id: string): Promise<"pending" | "paid" | "failed" | "refunded">;
   devPay(id: string): Promise<void>;
 }
@@ -75,7 +75,7 @@ const httpSite: SiteApi = {
   register: (p) => call("POST", "/my/parcels", p),
   remove: (id) => call("DELETE", "/my/parcels/" + id),
   saveProfile: (p) => call("PUT", "/my/profile", p),
-  pay: (parcel_ids) => call("POST", "/my/pay", { parcel_ids }),
+  pay: (parcel_ids, promo_code) => call("POST", "/my/pay", { parcel_ids, promo_code: promo_code || undefined }),
   paymentStatus: (id) => call<{ status: "pending" | "paid" }>("GET", "/my/payments/" + id).then((r) => r.status),
   devPay: (id) => call("POST", `/dev/qpay/${id}/pay`),
 };
