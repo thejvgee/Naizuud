@@ -12,8 +12,6 @@ import (
 	"net/http"
 	"strings"
 	"time"
-
-	"github.com/golang-jwt/jwt/v5"
 )
 
 const (
@@ -107,6 +105,10 @@ func (a *App) verifyOTP(w http.ResponseWriter, r *http.Request) error {
 	if !p.Active {
 		return errf(http.StatusForbidden, "Бүртгэл хаагдсан байна")
 	}
+	if p.Role != "customer" {
+		// Ажилтан зөвхөн нэвтрэх нэр, нууц үгээр (+2FA) нэвтэрнэ.
+		return errf(http.StatusForbidden, "Ажилтны бүртгэл: /admin хуудсаар нэвтрэх нэр, нууц үгээрээ нэвтэрнэ үү")
+	}
 	tok, err := a.issueToken(p.ID)
 	if err != nil {
 		return err
@@ -120,25 +122,6 @@ func (a *App) me(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	return ok(w, p)
-}
-
-func (a *App) issueToken(profileID string) (string, error) {
-	return jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.RegisteredClaims{
-		Subject:   profileID,
-		IssuedAt:  jwt.NewNumericDate(time.Now()),
-		ExpiresAt: jwt.NewNumericDate(time.Now().Add(tokenTTL)),
-		Issuer:    "naizuud",
-	}).SignedString([]byte(a.cfg.JWTSecret))
-}
-
-func (a *App) parseToken(s string) (string, error) {
-	t, err := jwt.ParseWithClaims(s, &jwt.RegisteredClaims{}, func(*jwt.Token) (any, error) {
-		return []byte(a.cfg.JWTSecret), nil
-	}, jwt.WithValidMethods([]string{"HS256"}), jwt.WithIssuer("naizuud"))
-	if err != nil {
-		return "", err
-	}
-	return t.Claims.(*jwt.RegisteredClaims).Subject, nil
 }
 
 // clientIP: Cloudflare/прокси ард ажиллах үед бодит IP-г TRUST_PROXY-оор заасан толгойноос авна.

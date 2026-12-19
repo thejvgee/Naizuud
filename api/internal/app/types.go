@@ -61,9 +61,16 @@ type Profile struct {
 	Active       bool      `json:"active"`
 	CreatedAt    time.Time `json:"created_at"`
 	Balance      float64   `json:"balance"`
+	Username     *string   `json:"username"`
+	DiscountPct  float64   `json:"discount_pct"`
+	TOTPEnabled  bool      `json:"totp_enabled"`
+	MustChange   bool      `json:"must_change_password"`
+	HasPassword  bool      `json:"has_password"`
+	Messenger    bool      `json:"messenger_linked"`
 }
 
-const profileCols = `id::text, phone, name, role::text, customer_code, branch_id::text, active, created_at, balance::float8`
+const profileCols = `id::text, coalesce(phone, ''), name, role::text, customer_code, branch_id::text, active, created_at, balance::float8,
+	username, discount_pct::float8, totp_enabled, must_change_password, password_hash is not null, messenger_psid is not null`
 
 type Parcel struct {
 	ID           string     `json:"id"`
@@ -87,6 +94,12 @@ type Parcel struct {
 	Shelf        string     `json:"shelf"`
 	ArrivedAt    *time.Time `json:"arrived_at"`
 	StoragePaid  float64    `json:"storage_paid"`
+	BasePrice    float64    `json:"base_price"`
+	Declared     float64    `json:"declared_value"`
+	Insured      bool       `json:"insured"`
+	InsuranceFee float64    `json:"insurance_fee"`
+	MergedInto   *string    `json:"merged_into"`
+	ExtraFee     float64    `json:"extra_fee"`
 	// Тооцоолсон (өгөгдлийн санд хадгалагдахгүй)
 	StorageFee   float64 `json:"storage_fee" db:"-"`
 	ShipmentCode *string `json:"shipment_code" db:"-"`
@@ -95,7 +108,8 @@ type Parcel struct {
 
 const parcelCols = `id::text, track_code, customer_id::text, route_id::text, branch_id::text, status_id::text, order_id::text,
 	weight_kg::float8, length_cm::float8, width_cm::float8, height_cm::float8, chargeable_kg::float8, price::float8,
-	paid, note, created_at, updated_at, shipment_id::text, shelf, arrived_at, storage_paid::float8`
+	paid, note, created_at, updated_at, shipment_id::text, shelf, arrived_at, storage_paid::float8,
+	base_price::float8, declared_value::float8, insured, insurance_fee::float8, merged_into::text, extra_fee::float8`
 
 type ParcelEvent struct {
 	ID        int64     `json:"id"`
@@ -149,10 +163,14 @@ type Payment struct {
 	EbarimtLotto  *string    `json:"ebarimt_lottery"`
 	EbarimtQR     *string    `json:"ebarimt_qr"`
 	EbarimtError  *string    `json:"ebarimt_error"`
+	Discount      float64    `json:"discount"`
+	PromoCode     *string    `json:"promo_code"`
+	CreatedBy     *string    `json:"created_by"`
 }
 
 const paymentCols = `id::text, customer_id::text, amount::float8, method::text, status::text, qpay_invoice_id,
-	parcel_ids::text[], order_id::text, created_at, paid_at, ebarimt_status, ebarimt_id, ebarimt_lottery, ebarimt_qr, ebarimt_error`
+	parcel_ids::text[], order_id::text, created_at, paid_at, ebarimt_status, ebarimt_id, ebarimt_lottery, ebarimt_qr, ebarimt_error,
+	discount::float8, promo_code, created_by::text`
 
 type Notification struct {
 	ID        string    `json:"id"`
@@ -182,7 +200,14 @@ type Settings struct {
 		Phone    string `json:"phone"`
 		Facebook string `json:"facebook"`
 	} `json:"company"`
-	Ops OpsSettings `json:"ops"`
+	Ops   OpsSettings `json:"ops"`
+	Legal Legal       `json:"legal"`
+}
+
+// Legal нь үйлчилгээний нөхцөл, нууцлалын бодлогын текст (хоосон бол вэб анхдагч текстийг харуулна).
+type Legal struct {
+	Terms   string `json:"terms"`
+	Privacy string `json:"privacy"`
 }
 
 type OpsSettings struct {
@@ -190,6 +215,11 @@ type OpsSettings struct {
 	StorageFeePerDay float64 `json:"storage_fee_per_day"`
 	DeliveryFee      float64 `json:"delivery_fee"`
 	ReferralBonus    float64 `json:"referral_bonus"`
+	ProvinceFee      float64 `json:"province_fee"`      // орон нутгийн хүргэлтийн анхдагч төлбөр
+	InsurancePct     float64 `json:"insurance_pct"`     // мэдүүлсэн үнийн %
+	InsuranceMin     float64 `json:"insurance_min"`     // даатгалын доод төлбөр
+	ConsolidationFee float64 `json:"consolidation_fee"` // нэгтгэх үйлчилгээний төлбөр
+	Prohibited       string  `json:"prohibited_items"`  // хориотой бараа (мөр бүрт нэг)
 }
 
 type ParcelInput struct {

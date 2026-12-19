@@ -132,33 +132,15 @@ func (e expoPush) Send(ctx context.Context, msgs []PushMessage) error {
 func newPush(cfg Config) PushSender { return expoPush{cfg.ExpoAccessToken} }
 
 // sendPushTo нь харилцагчдын бүх төхөөрөмж рүү push илгээнэ (арын горимд).
+// sendPushTo нь харилцагчдад мэдэгдэл илгээнэ: хайрцагт хадгалж, апп/хөтөч/Messenger-ээр (бүртгэлтэй бол).
 func (a *App) sendPushTo(customerIDs []string, title, body string, data map[string]any) {
 	if len(customerIDs) == 0 {
 		return
 	}
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
-		rows, err := a.db.Query(ctx, `select token from push_tokens where profile_id = any($1::uuid[])`, customerIDs)
-		if err != nil {
-			slog.Error("push tokens", "err", err)
-			return
-		}
-		var msgs []PushMessage
-		for rows.Next() {
-			var t string
-			if rows.Scan(&t) == nil {
-				msgs = append(msgs, PushMessage{To: t, Title: title, Body: body, Data: data})
-			}
-		}
-		rows.Close()
-		if len(msgs) == 0 {
-			slog.Debug("push: төхөөрөмж бүртгэлгүй", "customers", len(customerIDs), "title", title)
-			return
-		}
-		if err := a.push.Send(ctx, msgs); err != nil {
-			slog.Error("push send", "err", err)
-		}
+		a.deliverPush(ctx, customerIDs, title, body, data)
 	}()
 }
 

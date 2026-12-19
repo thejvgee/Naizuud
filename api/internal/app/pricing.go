@@ -40,7 +40,31 @@ func orderTotal(o *Order) *float64 {
 
 func reprice(p *Parcel, r *Route) {
 	p.ChargeableKg = chargeableKg(p, r)
-	p.Price = parcelPrice(p.ChargeableKg, r)
+	p.BasePrice = parcelPrice(p.ChargeableKg, r)
+	p.Price = p.BasePrice
+}
+
+// finalPrice = тээврийн үнэ × (1 − VIP хөнгөлөлт%) + даатгал/нэмэлт төлбөр. Жин ороогүй (үндсэн үнэ 0)
+// эсвэл өөр ачаанд нэгтгэгдсэн бол 0.
+func finalPrice(base, discountPct, extra float64, merged bool) float64 {
+	if merged || base <= 0 {
+		return 0
+	}
+	if discountPct < 0 {
+		discountPct = 0
+	}
+	if discountPct > 100 {
+		discountPct = 100
+	}
+	return math.Round(base*(1-discountPct/100)) + math.Round(extra)
+}
+
+// insuranceFee = max(доод төлбөр, мэдүүлсэн үнэ × хувь); даатгуулаагүй бол 0.
+func insuranceFee(insured bool, declared float64, ops OpsSettings) float64 {
+	if !insured || declared <= 0 || ops.InsurancePct <= 0 {
+		return 0
+	}
+	return math.Round(math.Max(ops.InsuranceMin, declared*ops.InsurancePct/100))
 }
 
 var nonAlnum = regexp.MustCompile(`[^A-Z0-9]`)

@@ -30,7 +30,7 @@ var ubTZ = func() *time.Location {
 
 // storageFee: салбарт ирснээс хойш үнэгүй хоног өнгөрсөн, төлөгдөөгүй, олгогдоогүй ачаанд өдөр тутам.
 func storageFee(p *Parcel, final bool, ops OpsSettings, now time.Time) float64 {
-	if p.Paid || final || p.ArrivedAt == nil || ops.StorageFeePerDay <= 0 {
+	if p.Paid || final || p.MergedInto != nil || p.ArrivedAt == nil || ops.StorageFeePerDay <= 0 {
 		return 0
 	}
 	a := p.ArrivedAt.In(ubTZ)
@@ -644,13 +644,18 @@ func (a *App) myWallet(w http.ResponseWriter, r *http.Request) error {
 }
 
 // payFromWallet нь ачааны төлбөрийг түрийвчнээс төлнө (харилцагч эсвэл ажилтан).
-func (a *App) payFromWallet(ctx context.Context, customerID string, ids []string, branch *string, ac actor) (*Payment, error) {
+func (a *App) payFromWallet(ctx context.Context, customerID string, ids []string, branch *string, ac actor, promoCode string) (*Payment, error) {
 	var out Payment
 	err := a.tx(ctx, func(tx pgx.Tx) error {
 		items, total, err := a.parcelCharges(ctx, tx, ids, customerID, branch)
 		if err != nil {
 			return err
 		}
+		discount, promo, err := a.applyPromo(ctx, tx, promoCode, customerID, total)
+		if err != nil {
+			return err
+		}
+		total -= discount
 		if total <= 0 {
 			return errf(http.StatusBadRequest, "Төлөх дүн алга")
 		}
@@ -659,8 +664,8 @@ func (a *App) payFromWallet(ctx context.Context, customerID string, ids []string
 		if ac.ID != "" && ac.Role != "customer" {
 			by = &ac.ID
 		}
-		rows, _ := tx.Query(ctx, `insert into payments (customer_id, amount, method, status, parcel_ids, items, created_by, paid_at)
-			values ($1, $2, 'wallet', 'paid', $3::uuid[], $4, $5, now()) returning `+paymentCols, customerID, total, ids, string(ib), by)
+		rows, _ := tx.Query(ctx, `insert into payments (customer_id, amount, method, status, parcel_ids, items, created_by, paid_at, discount, promo_code)
+			values ($1, $2, 'wallet', 'paid', $3::uuid[], $4, $5, now(), $6, $7) returning `+paymentCols, customerID, total, ids, string(ib), by, discount, promo)
 		p, err := pgx.CollectOneRow(rows, pgx.RowToStructByPos[Payment])
 		if err != nil {
 			return err
@@ -685,6 +690,7 @@ func (a *App) payFromWallet(ctx context.Context, customerID string, ids []string
 func (a *App) myPayWallet(w http.ResponseWriter, r *http.Request) error {
 	var in struct {
 		ParcelIDs []string `json:"parcel_ids"`
+		PromoCode string   `json:"promo_code"`
 	}
 	if err := readJSON(r, &in); err != nil {
 		return err
@@ -692,7 +698,7 @@ func (a *App) myPayWallet(w http.ResponseWriter, r *http.Request) error {
 	if len(in.ParcelIDs) == 0 {
 		return errf(http.StatusBadRequest, "Төлөх ачаагаа сонгоно уу")
 	}
-	p, err := a.payFromWallet(r.Context(), actorOf(r).ID, in.ParcelIDs, nil, actorOf(r))
+	p, err := a.payFromWallet(r.Context(), actorOf(r).ID, in.ParcelIDs, nil, actorOf(r), in.PromoCode)
 	if err != nil {
 		return err
 	}
@@ -732,9 +738,18 @@ type Delivery struct {
 	FeePaid    bool      `json:"fee_paid"`
 	CreatedAt  time.Time `json:"created_at"`
 	UpdatedAt  time.Time `json:"updated_at"`
+	Kind       string    `json:"kind"`     // ub | province
+	Province   string    `json:"province"` // аймаг
+	Carrier    string    `json:"carrier"`  // унаа, шуудан гэх мэт
+	Waybill    string    `json:"waybill"`  // тээврийн баримтын дугаар
 }
 
-const deliveryCols = `id::text, customer_id::text, parcel_ids::text[], address, phone, note, fee::float8, status, driver, fee_paid, created_at, updated_at`
+const deliveryCols = `id::text, customer_id::text, parcel_ids::text[], address, phone, note, fee::float8, status, driver, fee_paid, created_at, updated_at,
+	kind, province, carrier, waybill`
+
+// Монголын 21 аймаг (орон нутгийн хүргэлтэд).
+var provinces = []string{"Архангай", "Баян-Өлгий", "Баянхонгор", "Булган", "Говь-Алтай", "Говьсүмбэр", "Дархан-Уул", "Дорноговь",
+	"Дорнод", "Дундговь", "Завхан", "Орхон", "Өвөрхангай", "Өмнөговь", "Сүхбаатар", "Сэлэнгэ", "Төв", "Увс", "Ховд", "Хөвсгөл", "Хэнтий"}
 
 func (a *App) myDeliveries(w http.ResponseWriter, r *http.Request) error {
 	rows, _ := a.db.Query(r.Context(), `select `+deliveryCols+` from deliveries where customer_id = $1 order by created_at desc limit 100`, actorOf(r).ID)
@@ -751,11 +766,25 @@ func (a *App) myRequestDelivery(w http.ResponseWriter, r *http.Request) error {
 		Address   string   `json:"address"`
 		Phone     string   `json:"phone"`
 		Note      string   `json:"note"`
+		Kind      string   `json:"kind"`
+		Province  string   `json:"province"`
 	}
 	if err := readJSON(r, &in); err != nil {
 		return err
 	}
 	in.Address, in.Phone = strings.TrimSpace(in.Address), normPhone(in.Phone)
+	if in.Kind == "" {
+		in.Kind = "ub"
+	}
+	if in.Kind != "ub" && in.Kind != "province" {
+		return errf(http.StatusBadRequest, "Хүргэлтийн төрөл буруу")
+	}
+	if in.Kind == "province" && !contains(provinces, in.Province) {
+		return errf(http.StatusBadRequest, "Аймгаа сонгоно уу")
+	}
+	if in.Kind == "ub" {
+		in.Province = ""
+	}
 	if len(in.ParcelIDs) == 0 || len(in.Address) < 5 || len(in.Phone) != 8 {
 		return errf(http.StatusBadRequest, "Ачаа, хаяг, утсаа бүрэн оруулна уу")
 	}
@@ -775,8 +804,12 @@ func (a *App) myRequestDelivery(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	rows, _ := a.db.Query(r.Context(), `insert into deliveries (customer_id, parcel_ids, address, phone, note, fee) values ($1, $2::uuid[], $3, $4, $5, $6)
-		returning `+deliveryCols, ac.ID, in.ParcelIDs, in.Address, in.Phone, in.Note, s.Ops.DeliveryFee)
+	fee := s.Ops.DeliveryFee
+	if in.Kind == "province" {
+		fee = s.Ops.ProvinceFee
+	}
+	rows, _ := a.db.Query(r.Context(), `insert into deliveries (customer_id, parcel_ids, address, phone, note, fee, kind, province)
+		values ($1, $2::uuid[], $3, $4, $5, $6, $7, $8) returning `+deliveryCols, ac.ID, in.ParcelIDs, in.Address, in.Phone, in.Note, fee, in.Kind, in.Province)
 	d, err := pgx.CollectOneRow(rows, pgx.RowToStructByPos[Delivery])
 	if err != nil {
 		return err
@@ -811,12 +844,18 @@ func (a *App) listDeliveries(w http.ResponseWriter, r *http.Request) error {
 
 func (a *App) updateDelivery(w http.ResponseWriter, r *http.Request) error {
 	var in struct {
-		Status  string `json:"status"`
-		Driver  string `json:"driver"`
-		FeePaid bool   `json:"fee_paid"`
+		Status  string   `json:"status"`
+		Driver  string   `json:"driver"`
+		FeePaid bool     `json:"fee_paid"`
+		Carrier string   `json:"carrier"`
+		Waybill string   `json:"waybill"`
+		Fee     *float64 `json:"fee"`
 	}
 	if err := readJSON(r, &in); err != nil {
 		return err
+	}
+	if in.Fee != nil && *in.Fee < 0 {
+		return errf(http.StatusBadRequest, "Төлбөр буруу")
 	}
 	if !contains([]string{"requested", "assigned", "out", "delivered", "cancelled"}, in.Status) {
 		return errf(http.StatusBadRequest, "Төлөв буруу")
@@ -835,8 +874,10 @@ func (a *App) updateDelivery(w http.ResponseWriter, r *http.Request) error {
 				return errf(http.StatusBadRequest, "Дууссан хүргэлтийг өөрчлөх боломжгүй")
 			}
 		}
-		rows, _ := tx.Query(r.Context(), `update deliveries set status = $2, driver = $3, fee_paid = $4, updated_at = now() where id = $1 returning `+deliveryCols,
-			r.PathValue("id"), in.Status, in.Driver, in.FeePaid)
+		rows, _ := tx.Query(r.Context(), `update deliveries set status = $2, driver = $3, fee_paid = $4, carrier = $5, waybill = $6,
+			fee = case when $7::numeric is not null and not fee_paid then $7::numeric else fee end, updated_at = now()
+			where id = $1 returning `+deliveryCols,
+			r.PathValue("id"), in.Status, in.Driver, in.FeePaid, strings.TrimSpace(in.Carrier), strings.TrimSpace(in.Waybill), in.Fee)
 		var err error
 		if d, err = pgx.CollectOneRow(rows, pgx.RowToStructByPos[Delivery]); err != nil {
 			return err
@@ -881,7 +922,11 @@ func (a *App) updateDelivery(w http.ResponseWriter, r *http.Request) error {
 		a.notifyStatus(p, finalOf[p.ID])
 	}
 	if in.Status == "out" {
-		a.sendPushTo([]string{d.CustomerID}, "Хүргэлтэд гарлаа", "Таны ачаа хүргэлтэд гарлаа. Жолооч: "+d.Driver, map[string]any{"type": "delivery"})
+		msg := "Таны ачаа хүргэлтэд гарлаа. Жолооч: " + d.Driver
+		if d.Kind == "province" {
+			msg = fmt.Sprintf("Таны ачаа %s руу илгээгдлээ. %s %s", d.Province, d.Carrier, d.Waybill)
+		}
+		a.sendPushTo([]string{d.CustomerID}, "Хүргэлтэд гарлаа", strings.TrimSpace(msg), map[string]any{"type": "delivery"})
 	}
 	return ok(w, d)
 }

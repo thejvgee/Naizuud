@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"runtime/debug"
@@ -42,6 +43,7 @@ func (a *App) wrap(h handlerFunc) http.HandlerFunc {
 				writeJSON(w, http.StatusNotFound, map[string]string{"error": "Олдсонгүй"})
 			default:
 				slog.Error("request failed", "method", r.Method, "path", r.URL.Path, "err", err)
+				a.alert(fmt.Sprintf("500: %s %s — %v", r.Method, r.URL.Path, err))
 				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Серверийн алдаа"})
 			}
 		}
@@ -126,6 +128,7 @@ func (a *App) middleware(next http.Handler) http.Handler {
 		defer func() {
 			if rec := recover(); rec != nil {
 				slog.Error("panic", "err", rec, "stack", string(debug.Stack()))
+				a.alert(fmt.Sprintf("panic: %s %s — %v", r.Method, r.URL.Path, rec))
 				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Серверийн алдаа"})
 			}
 		}()
@@ -139,6 +142,13 @@ func (a *App) middleware(next http.Handler) http.Handler {
 		}
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		if g, perMin, burst := limitFor(r.URL.Path); a.cfg.RateLimit && g != "" && !a.limiter.allow(g+":"+a.clientIP(r), perMin, burst, time.Now()) {
+			w.Header().Set("Retry-After", "30")
+			writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "Хэт олон хүсэлт. Түр хүлээгээд дахин оролдоно уу"})
 			return
 		}
 		next.ServeHTTP(w, r)

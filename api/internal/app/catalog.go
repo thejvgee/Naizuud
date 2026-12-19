@@ -268,11 +268,15 @@ func (a *App) listProfiles(w http.ResponseWriter, r *http.Request) error {
 
 func (a *App) saveProfile(w http.ResponseWriter, r *http.Request) error {
 	var in struct {
-		Phone    string  `json:"phone"`
-		Name     string  `json:"name"`
-		Role     string  `json:"role"`
-		BranchID *string `json:"branch_id"`
-		Active   bool    `json:"active"`
+		Phone       string   `json:"phone"`
+		Name        string   `json:"name"`
+		Role        string   `json:"role"`
+		BranchID    *string  `json:"branch_id"`
+		Active      bool     `json:"active"`
+		Username    *string  `json:"username"`
+		Password    string   `json:"password"`     // ажилтны түр нууц үг (нэвтэрмэгц солино)
+		DiscountPct *float64 `json:"discount_pct"` // VIP хөнгөлөлт % (зөвхөн админ)
+		ResetTOTP   bool     `json:"reset_totp"`
 	}
 	if err := readJSON(r, &in); err != nil {
 		return err
@@ -281,17 +285,21 @@ func (a *App) saveProfile(w http.ResponseWriter, r *http.Request) error {
 	if p.BranchID != nil && *p.BranchID == "" {
 		p.BranchID = nil
 	}
-	p.Phone = normPhone(p.Phone)
-	if len(p.Phone) != 8 {
-		return errf(http.StatusBadRequest, "Утасны дугаар 8 оронтой байна")
-	}
 	ac := actorOf(r)
 	if p.Role == "" {
 		p.Role = "customer"
 	}
+	if !contains([]string{"customer", "branch_staff", "admin"}, p.Role) {
+		return errf(http.StatusBadRequest, "Эрх буруу")
+	}
+	staff := p.Role != "customer"
+	p.Phone = normPhone(p.Phone)
+	if (!staff || p.Phone != "") && len(p.Phone) != 8 {
+		return errf(http.StatusBadRequest, "Утасны дугаар 8 оронтой байна")
+	}
 	// Салбарын ажилтан зөвхөн харилцагч нэмж/засна.
 	if ac.Role != "admin" {
-		if p.Role != "customer" {
+		if staff {
 			return errForbidden
 		}
 		if p.ID != "" {
@@ -300,39 +308,130 @@ func (a *App) saveProfile(w http.ResponseWriter, r *http.Request) error {
 				return errForbidden
 			}
 		}
+		in.DiscountPct, in.Username, in.Password, in.ResetTOTP = nil, nil, "", false
 	}
 	if p.ID == ac.ID && (p.Role != "admin" || !p.Active) && ac.Role == "admin" {
 		return errf(http.StatusBadRequest, "Өөрийн админ эрхийг хасах боломжгүй")
 	}
+	var username *string
+	if staff {
+		if in.Username == nil || strings.TrimSpace(*in.Username) == "" {
+			if p.ID == "" {
+				return errf(http.StatusBadRequest, "Ажилтны нэвтрэх нэрийг оруулна уу")
+			}
+		} else {
+			u := strings.ToLower(strings.TrimSpace(*in.Username))
+			if !usernameRe.MatchString(u) {
+				return errf(http.StatusBadRequest, "Нэвтрэх нэр 3–32 тэмдэгт: латин жижиг үсэг, тоо, . _ -")
+			}
+			username = &u
+		}
+		if p.ID == "" && in.Password == "" {
+			return errf(http.StatusBadRequest, "Ажилтны түр нууц үгийг оруулна уу")
+		}
+		if in.Password != "" {
+			uname := ""
+			if username != nil {
+				uname = *username
+			}
+			if err := checkPasswordPolicy(in.Password, uname); err != nil {
+				return err
+			}
+		}
+	}
+	if in.DiscountPct != nil && (*in.DiscountPct < 0 || *in.DiscountPct > 100) {
+		return errf(http.StatusBadRequest, "Хөнгөлөлт 0–100% байна")
+	}
 	var exists int
-	_ = a.db.QueryRow(r.Context(), `select count(*) from profiles where phone = $1 and id::text <> $2`, p.Phone, p.ID).Scan(&exists)
-	if exists > 0 {
-		return errf(http.StatusConflict, "Энэ дугаар бүртгэлтэй байна")
+	if p.Phone != "" {
+		_ = a.db.QueryRow(r.Context(), `select count(*) from profiles where phone = $1 and id::text <> $2`, p.Phone, p.ID).Scan(&exists)
+		if exists > 0 {
+			return errf(http.StatusConflict, "Энэ дугаар бүртгэлтэй байна")
+		}
 	}
-	action := "profile.update"
-	var rows pgx.Rows
-	if p.ID == "" {
-		action = "profile.create"
-		rows, _ = a.db.Query(r.Context(), `insert into profiles (phone, name, role, branch_id, active, customer_code)
-			values ($1, $2, $3::user_role, $4, $5, case when $3 = 'customer' then 'NZ' || nextval('customer_code_seq') end)
-			returning `+profileCols, p.Phone, p.Name, p.Role, p.BranchID, p.Active)
-	} else {
-		rows, _ = a.db.Query(r.Context(), `update profiles set phone=$2, name=$3, role=$4::user_role, branch_id=$5, active=$6,
-			customer_code = coalesce(customer_code, case when $4 = 'customer' then 'NZ' || nextval('customer_code_seq') end)
-			where id=$1 returning `+profileCols, p.ID, p.Phone, p.Name, p.Role, p.BranchID, p.Active)
+	if username != nil {
+		_ = a.db.QueryRow(r.Context(), `select count(*) from profiles where lower(username) = $1 and id::text <> $2`, *username, p.ID).Scan(&exists)
+		if exists > 0 {
+			return errf(http.StatusConflict, "Энэ нэвтрэх нэр бүртгэлтэй байна")
+		}
 	}
-	out, err := pgx.CollectOneRow(rows, pgx.RowToStructByPos[Profile])
+	var hash *string
+	if staff && in.Password != "" {
+		h, err := hashPassword(in.Password)
+		if err != nil {
+			return err
+		}
+		hash = &h
+	}
+	phone := &p.Phone
+	if p.Phone == "" {
+		phone = nil
+	}
+	action := "profile.create"
+	var out Profile
+	err := a.tx(r.Context(), func(tx pgx.Tx) error {
+		var rows pgx.Rows
+		if p.ID == "" {
+			rows, _ = tx.Query(r.Context(), `insert into profiles (phone, name, role, branch_id, active, customer_code, username, password_hash, must_change_password, discount_pct)
+				values ($1, $2, $3::user_role, $4, $5, case when $3 = 'customer' then 'NZ' || nextval('customer_code_seq') end,
+					$6::text, $7::text, $7::text is not null, coalesce($8::numeric, 0))
+				returning `+profileCols, phone, p.Name, p.Role, p.BranchID, p.Active, username, hash, in.DiscountPct)
+		} else {
+			action = "profile.update"
+			rows, _ = tx.Query(r.Context(), `update profiles set phone=$2, name=$3, role=$4::user_role, branch_id=$5, active=$6,
+				customer_code = coalesce(customer_code, case when $4 = 'customer' then 'NZ' || nextval('customer_code_seq') end),
+				username = coalesce($7::text, username),
+				password_hash = coalesce($8::text, password_hash),
+				must_change_password = case when $8::text is not null then true else must_change_password end,
+				failed_logins = case when $8::text is not null then 0 else failed_logins end,
+				locked_until = case when $8::text is not null then null else locked_until end,
+				discount_pct = coalesce($9::numeric, discount_pct),
+				totp_enabled = case when $10::boolean then false else totp_enabled end,
+				totp_secret = case when $10::boolean then null else totp_secret end
+				where id=$1 returning `+profileCols,
+				p.ID, phone, p.Name, p.Role, p.BranchID, p.Active, username, hash, in.DiscountPct, in.ResetTOTP)
+		}
+		var err error
+		if out, err = pgx.CollectOneRow(rows, pgx.RowToStructByPos[Profile]); err != nil {
+			return err
+		}
+		// VIP хөнгөлөлт өөрчлөгдвөл төлөгдөөгүй ачааны үнийг шинэчилнэ.
+		if in.DiscountPct != nil && out.Role == "customer" {
+			if _, err := tx.Exec(r.Context(), `update parcels set price = case when merged_into is not null or base_price <= 0 then 0
+				else round(base_price * (1 - $2::numeric / 100)) + round(insurance_fee) + round(extra_fee) end, updated_at = now()
+				where customer_id = $1 and not paid`, out.ID, *in.DiscountPct); err != nil {
+				return err
+			}
+		}
+		data := map[string]any{"role": out.Role, "active": out.Active}
+		if hash != nil {
+			data["password_reset"] = true
+		}
+		if in.ResetTOTP {
+			data["totp_reset"] = true
+		}
+		if in.DiscountPct != nil {
+			data["discount_pct"] = *in.DiscountPct
+		}
+		label := out.Phone
+		if out.Username != nil {
+			label = *out.Username
+		}
+		a.audit(r.Context(), tx, ac, action, "profile", label, data)
+		return nil
+	})
 	if err != nil {
 		return err
 	}
-	a.audit(r.Context(), a.db, ac, action, "profile", out.Phone, map[string]any{"role": out.Role, "active": out.Active})
 	return ok(w, out)
 }
 
 // ---------- Тохиргоо ----------
 
 func (a *App) loadSettings(ctx context.Context) (*Settings, error) {
-	s := &Settings{FxRates: map[string]float64{}, Ops: OpsSettings{StorageFreeDays: 14, StorageFeePerDay: 500, DeliveryFee: 5000, ReferralBonus: 2000}}
+	s := &Settings{FxRates: map[string]float64{}, Ops: OpsSettings{StorageFreeDays: 14, StorageFeePerDay: 500, DeliveryFee: 5000, ReferralBonus: 2000,
+		ProvinceFee: 10000, InsurancePct: 2, InsuranceMin: 2000, ConsolidationFee: 3000,
+		Prohibited: "Шатамхай, тэсрэх бодис\nЗэвсэг, сум\nМансууруулах бодис\nЛити батарей (тусдаа)\nШингэн (1 литрээс дээш)\nХүнсний түүхий эд\nХуурамч брэнд"}}
 	rows, err := a.db.Query(ctx, `select key, value from settings`)
 	if err != nil {
 		return nil, err
@@ -353,6 +452,8 @@ func (a *App) loadSettings(ctx context.Context) (*Settings, error) {
 			_ = json.Unmarshal(v, &s.Company)
 		case "ops":
 			_ = json.Unmarshal(v, &s.Ops)
+		case "legal":
+			_ = json.Unmarshal(v, &s.Legal)
 		}
 	}
 	return s, rows.Err()
@@ -372,7 +473,7 @@ func (a *App) saveSettings(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	err := a.tx(r.Context(), func(tx pgx.Tx) error {
-		for k, v := range map[string]any{"fx_rates": s.FxRates, "order_service_fee_pct": s.OrderServiceFeePct, "company": s.Company, "ops": s.Ops} {
+		for k, v := range map[string]any{"fx_rates": s.FxRates, "order_service_fee_pct": s.OrderServiceFeePct, "company": s.Company, "ops": s.Ops, "legal": s.Legal} {
 			b, _ := json.Marshal(v)
 			if _, err := tx.Exec(r.Context(), `insert into settings (key, value) values ($1, $2) on conflict (key) do update set value = excluded.value`, k, string(b)); err != nil {
 				return err

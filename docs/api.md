@@ -11,6 +11,11 @@ Web админ (`web/src/lib/api.ts`) болон React Native апп энэ гэ
 | POST | `/auth/otp` | `{phone}` | 204. 6 оронтой код SMS-ээр, 5 мин хүчинтэй, 1 мин-д 1 удаа |
 | POST | `/auth/verify` | `{phone, code}` | `{token, profile}`. Шинэ дугаар бол `customer` үүснэ |
 | GET | `/me` | | `Profile` |
+| POST | `/auth/staff/login` | `{username, password, totp?}` | Ажилтан/админ. `{token, profile}`; эсвэл `{password_change_required, change_token}`; 2FA асаалттай бол 401 `{totp_required:true}`. 5 буруу оролдлого → 15 мин түгжинэ |
+| POST | `/auth/staff/password` | `{change_token \| old_password, new_password}` | Нууц үг солих (≥10 тэмдэгт, үсэг + тоо) → `{token, profile}` |
+| POST | `/me/totp/setup` · `/enable {code}` · `/disable {password}` | | Google Authenticator 2FA |
+
+Анхны нэвтрэлт: админ нууц үггүй бол `/admin/login` дээр **admin / admin** (эсвэл `BOOTSTRAP_ADMIN_PASSWORD`) гэж нэвтэрч, шинэ нууц үгээ тавина. Хэш нь Supabase-ийн `profiles.password_hash`-д (bcrypt) хадгалагдана. Ажилтан OTP-оор нэвтэрч чадахгүй.
 
 ## Админ (`role` = `admin`, зарим нь `branch_staff`)
 Салбарын ажилтан зөвхөн өөрийн `branch_id`-ийн ачааг харж, хүлээн авч, олгоно. Тохиргооны route-ууд зөвхөн `admin`.
@@ -70,9 +75,26 @@ Web админ (`web/src/lib/api.ts`) болон React Native апп энэ гэ
 | GET | `/my/pickup-token` | Олгох QR (15 минут) |
 | GET/POST | `/my/deliveries`, POST `/my/deliveries/{id}/cancel` | УБ дотор хүргэлт |
 | GET/POST | `/my/claims` | Гомдол |
-| GET | `/public/ops` | Хадгалалт, хүргэлт, урамшууллын нөхцөл |
+| GET | `/public/ops` | Хадгалалт, хүргэлт, даатгал, хориотой бараа, урамшууллын нөхцөл |
+| GET | `/public/legal` | Үйлчилгээний нөхцөл, нууцлалын бодлого |
+| GET | `/my/inbox`, POST `/my/inbox/read {ids?, all?}` | Мэдэгдлийн хайрцаг |
+| POST | `/my/promo-check` | `{code, parcel_ids}` → `{discount, amount}` |
+| PUT | `/my/parcels/{id}/insurance` | `{declared_value, insured}` (УБ-д ирэхээс өмнө) |
+| GET/POST | `/my/consolidations`, POST `/{id}/cancel` | Ачаа нэгтгэх хүсэлт `{parcel_ids, note}` |
+| POST | `/my/messenger-code`, DELETE `/my/messenger` | Facebook Messenger холбох код |
+
+`/my/pay`, `/my/pay-wallet` нь `promo_code` хүлээн авна. `/my/deliveries` нь `{kind: ub\|province, province}`.
 
 Нэвтрэхэд `POST /auth/verify {phone, code, ref}` — `ref` нь урьсан хүний NZ код (зөвхөн шинэ харилцагч).
+
+## Нэмэлт админ route
+| Method | Path | Тайлбар |
+|---|---|---|
+| GET | `/admin/cash/current`, POST `/admin/cash/close {counted_cash, note}`, GET `/admin/cash/closings` | Кассын ээлж хаах |
+| GET/POST | `/admin/promos`, PUT `/admin/promos/{code}` | Хөнгөлөлтийн код (admin) |
+| GET/POST | `/admin/expenses?month=YYYY-MM`, DELETE `/{id}` | Зардал (admin) |
+| GET | `/admin/reports/pnl?month=YYYY-MM` | Орлого, зардал, ашиг (admin) |
+| GET | `/admin/consolidations`, POST `/{id}/complete {track_code?, weight_kg, ...}` · `/{id}/cancel` | Нэгтгэх |
 
 ## Түншийн API (`X-Api-Key: nzk_…`)
 | Method | Path | Тайлбар |
@@ -82,4 +104,5 @@ Web админ (`web/src/lib/api.ts`) болон React Native апп энэ гэ
 | GET | `/partner/v1/parcels?since=RFC3339` | Өөрийн чиглэлийн сүүлд өөрчлөгдсөн ачаа |
 
 ## Webhook
+| GET/POST | `/webhooks/messenger` | Facebook Messenger (X-Hub-Signature-256) |
 | POST | `/qpay/callback?payment_id=` | QPay-аас; `payment/check`-ээр баталгаажуулж, `payments.status=paid`, ачаа/захиалгыг төлсөн болгоно |

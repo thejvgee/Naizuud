@@ -233,6 +233,7 @@ func (a *App) myProfile(w http.ResponseWriter, r *http.Request) error {
 func (a *App) myPay(w http.ResponseWriter, r *http.Request) error {
 	var in struct {
 		ParcelIDs []string `json:"parcel_ids"`
+		PromoCode string   `json:"promo_code"`
 	}
 	if err := readJSON(r, &in); err != nil {
 		return err
@@ -240,7 +241,7 @@ func (a *App) myPay(w http.ResponseWriter, r *http.Request) error {
 	if len(in.ParcelIDs) == 0 {
 		return errf(http.StatusBadRequest, "Төлөх ачаагаа сонгоно уу")
 	}
-	p, inv, err := a.createQPayInvoice(r, actorOf(r).ID, in.ParcelIDs, nil)
+	p, inv, err := a.createQPayInvoice(r, actorOf(r).ID, in.ParcelIDs, nil, in.PromoCode)
 	if err != nil {
 		return err
 	}

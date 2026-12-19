@@ -119,18 +119,30 @@ func (a *App) parcelEvents(w http.ResponseWriter, r *http.Request) error {
 
 // saveParcel нь ачааг бүхэлд нь хадгална (insert эсвэл update).
 func saveParcel(ctx context.Context, q querier, p *Parcel) error {
+	// Төлөгдсөн ачааны үнийг өөрчлөхгүй; бусад үед VIP хөнгөлөлт, даатгалыг тооцож эцсийн үнийг гаргана.
+	if !p.Paid {
+		var disc float64
+		if p.CustomerID != nil {
+			_ = q.QueryRow(ctx, `select discount_pct::float8 from profiles where id = $1`, *p.CustomerID).Scan(&disc)
+		}
+		p.Price = finalPrice(p.BasePrice, disc, p.InsuranceFee+p.ExtraFee, p.MergedInto != nil)
+	}
 	if p.ID == "" {
 		return q.QueryRow(ctx, `insert into parcels (track_code, customer_id, route_id, branch_id, status_id, order_id, weight_kg,
-			length_cm, width_cm, height_cm, chargeable_kg, price, paid, note, shipment_id, shelf)
-			values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) returning id::text, created_at, updated_at, arrived_at`,
+			length_cm, width_cm, height_cm, chargeable_kg, price, paid, note, shipment_id, shelf,
+			base_price, declared_value, insured, insurance_fee, merged_into, extra_fee)
+			values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22) returning id::text, created_at, updated_at, arrived_at`,
 			p.TrackCode, p.CustomerID, p.RouteID, p.BranchID, p.StatusID, p.OrderID, p.WeightKg, p.LengthCm, p.WidthCm, p.HeightCm,
-			p.ChargeableKg, p.Price, p.Paid, p.Note, p.ShipmentID, p.Shelf).Scan(&p.ID, &p.CreatedAt, &p.UpdatedAt, &p.ArrivedAt)
+			p.ChargeableKg, p.Price, p.Paid, p.Note, p.ShipmentID, p.Shelf,
+			p.BasePrice, p.Declared, p.Insured, p.InsuranceFee, p.MergedInto, p.ExtraFee).Scan(&p.ID, &p.CreatedAt, &p.UpdatedAt, &p.ArrivedAt)
 	}
 	return q.QueryRow(ctx, `update parcels set customer_id=$2, route_id=$3, branch_id=$4, status_id=$5, order_id=$6, weight_kg=$7,
-		length_cm=$8, width_cm=$9, height_cm=$10, chargeable_kg=$11, price=$12, paid=$13, note=$14, shipment_id=$15, shelf=$16, updated_at=now()
+		length_cm=$8, width_cm=$9, height_cm=$10, chargeable_kg=$11, price=$12, paid=$13, note=$14, shipment_id=$15, shelf=$16,
+		base_price=$17, declared_value=$18, insured=$19, insurance_fee=$20, merged_into=$21, extra_fee=$22, updated_at=now()
 		where id=$1 returning updated_at, arrived_at`,
 		p.ID, p.CustomerID, p.RouteID, p.BranchID, p.StatusID, p.OrderID, p.WeightKg, p.LengthCm, p.WidthCm, p.HeightCm,
-		p.ChargeableKg, p.Price, p.Paid, p.Note, p.ShipmentID, p.Shelf).Scan(&p.UpdatedAt, &p.ArrivedAt)
+		p.ChargeableKg, p.Price, p.Paid, p.Note, p.ShipmentID, p.Shelf,
+		p.BasePrice, p.Declared, p.Insured, p.InsuranceFee, p.MergedInto, p.ExtraFee).Scan(&p.UpdatedAt, &p.ArrivedAt)
 }
 
 func addEvent(ctx context.Context, q querier, parcelID, statusID string, ac actor, note string) error {
@@ -187,6 +199,13 @@ func (a *App) updateParcel(w http.ResponseWriter, r *http.Request) error {
 		}
 		p.ID, p.TrackCode, p.CreatedAt, p.OrderID = before.ID, before.TrackCode, before.CreatedAt, before.OrderID
 		p.ArrivedAt, p.StoragePaid, p.Paid = before.ArrivedAt, before.StoragePaid, before.Paid // төлбөрийг зөвхөн төлбөрөөр
+		p.MergedInto, p.ExtraFee = before.MergedInto, before.ExtraFee
+		if p.Declared < 0 {
+			p.Declared = 0
+		}
+		if s, err := a.loadSettings(r.Context()); err == nil {
+			p.InsuranceFee = insuranceFee(p.Insured, p.Declared, s.Ops)
+		}
 		p.Shelf = strings.ToUpper(strings.TrimSpace(p.Shelf))
 		if branchScope(ac) != nil {
 			p.BranchID = before.BranchID // салбарын ажилтан өөр салбар руу шилжүүлэхгүй
@@ -206,6 +225,9 @@ func (a *App) updateParcel(w http.ResponseWriter, r *http.Request) error {
 			p.WeightKg = 0
 		}
 		reprice(p, route)
+		if p.Paid { // төлөгдсөн ачааны үнэ өөрчлөгдөхгүй
+			p.Price, p.InsuranceFee = before.Price, before.InsuranceFee
+		}
 		if err := saveParcel(r.Context(), tx, p); err != nil {
 			return err
 		}

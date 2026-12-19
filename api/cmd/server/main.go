@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -10,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	webpush "github.com/SherClockHolmes/webpush-go"
 	"github.com/naizuud/cargo/api/internal/app"
 )
 
@@ -28,6 +30,16 @@ func main() {
 		if err != nil || r.StatusCode != http.StatusOK {
 			os.Exit(1)
 		}
+		os.Exit(0)
+	}
+	// Web Push (хөтчийн мэдэгдэл)-ийн VAPID түлхүүр үүсгэх: go run ./cmd/server -gen-vapid
+	if len(os.Args) > 1 && os.Args[1] == "-gen-vapid" {
+		priv, pub, err := webpush.GenerateVAPIDKeys()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		fmt.Printf("VAPID_PUBLIC_KEY=%s\nVAPID_PRIVATE_KEY=%s\n", pub, priv)
 		os.Exit(0)
 	}
 	loadDotEnv(".env")

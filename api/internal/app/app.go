@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -18,6 +19,7 @@ type App struct {
 	push    PushSender
 	qpay    QPayClient
 	ebarimt Ebarimt
+	limiter *rateLimiter
 }
 
 func New(ctx context.Context, cfg Config) (*App, error) {
@@ -40,7 +42,7 @@ func New(ctx context.Context, cfg Config) (*App, error) {
 	if err := db.Ping(ctx); err != nil {
 		return nil, fmt.Errorf("өгөгдлийн сантай холбогдсонгүй: %w", err)
 	}
-	a := &App{cfg: cfg, db: db, sms: newSMS(cfg), push: newPush(cfg), qpay: newQPay(cfg), ebarimt: newEbarimt(cfg)}
+	a := &App{cfg: cfg, db: db, sms: newSMS(cfg), push: newPush(cfg), qpay: newQPay(cfg), ebarimt: newEbarimt(cfg), limiter: newRateLimiter()}
 	if err := a.bootstrap(ctx); err != nil {
 		return nil, err
 	}
@@ -49,25 +51,17 @@ func New(ctx context.Context, cfg Config) (*App, error) {
 
 func (a *App) Close() { a.db.Close() }
 
-// bootstrap нь админ огт байхгүй бол BOOTSTRAP_ADMIN_PHONE-оор анхны админыг үүсгэнэ.
+// bootstrap нь өгөгдлийн сан бэлэн эсэхийг шалгаж, нууц үгтэй админ байхгүй бол анхны нэвтрэлтийн зааврыг логт бичнэ.
 func (a *App) bootstrap(ctx context.Context) error {
 	var n int
-	if err := a.db.QueryRow(ctx, `select count(*) from profiles where role = 'admin'`).Scan(&n); err != nil {
-		return fmt.Errorf("profiles хүснэгт олдсонгүй — migration ажиллуулсан уу? %w", err)
+	if err := a.db.QueryRow(ctx, `select count(*) from profiles where role = 'admin' and password_hash is not null and not must_change_password`).Scan(&n); err != nil {
+		return fmt.Errorf("profiles хүснэгт эсвэл 0004 migration олдсонгүй — migration ажиллуулсан уу? %w", err)
 	}
-	if n > 0 || a.cfg.BootstrapAdmin == "" {
-		if n == 0 {
-			slog.Warn("Админ байхгүй байна. BOOTSTRAP_ADMIN_PHONE тохируулж дахин асаана уу.")
-		}
-		return nil
+	if n == 0 {
+		slog.Warn("Нууц үгтэй админ алга. /admin/login хуудсаар admin / " + map[bool]string{true: "(BOOTSTRAP_ADMIN_PASSWORD)", false: "admin"}[a.cfg.BootstrapPassword != ""] +
+			" гэж нэвтэрч шинэ нууц үг тохируулна уу.")
 	}
-	phone := normPhone(a.cfg.BootstrapAdmin)
-	_, err := a.db.Exec(ctx, `insert into profiles (phone, name, role) values ($1, 'Админ', 'admin')
-		on conflict (phone) do update set role = 'admin', active = true`, phone)
-	if err == nil {
-		slog.Info("анхны админ үүслээ", "phone", phone)
-	}
-	return err
+	return nil
 }
 
 func (a *App) Handler() http.Handler {
@@ -79,11 +73,26 @@ func (a *App) Handler() http.Handler {
 	mux.HandleFunc("GET /health", a.wrap(func(w http.ResponseWriter, r *http.Request) error {
 		return ok(w, map[string]string{"status": "ok"})
 	}))
+	mux.HandleFunc("GET /health/db", a.wrap(func(w http.ResponseWriter, r *http.Request) error {
+		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+		defer cancel()
+		if err := a.db.Ping(ctx); err != nil {
+			a.alert("Өгөгдлийн сантай холбогдож чадахгүй байна: " + err.Error())
+			return errf(http.StatusServiceUnavailable, "db down")
+		}
+		st := a.db.Stat()
+		return ok(w, map[string]int32{"conns": st.TotalConns(), "idle": st.IdleConns()})
+	}))
 
-	// Нэвтрэлт
+	// Нэвтрэлт: харилцагч (утас + OTP), ажилтан (нэвтрэх нэр + нууц үг + 2FA)
 	mux.HandleFunc("POST /auth/otp", a.wrap(a.requestOTP))
 	mux.HandleFunc("POST /auth/verify", a.wrap(a.verifyOTP))
+	mux.HandleFunc("POST /auth/staff/login", a.wrap(a.staffLogin))
+	mux.HandleFunc("POST /auth/staff/password", a.wrap(a.staffPassword))
 	mux.HandleFunc("GET /me", any(a.me))
+	mux.HandleFunc("POST /me/totp/setup", staff(a.totpSetup))
+	mux.HandleFunc("POST /me/totp/enable", staff(a.totpEnable))
+	mux.HandleFunc("POST /me/totp/disable", staff(a.totpDisable))
 
 	// Админ
 	mux.HandleFunc("GET /admin/dashboard", staff(a.dashboard))
@@ -152,6 +161,21 @@ func (a *App) Handler() http.Handler {
 	mux.HandleFunc("POST /admin/partners", admin(a.savePartner))
 	mux.HandleFunc("PUT /admin/partners/{id}", admin(a.savePartner))
 
+	// Касс, хөнгөлөлт, зардал, нэгтгэх
+	mux.HandleFunc("GET /admin/cash/current", staff(a.cashCurrent))
+	mux.HandleFunc("POST /admin/cash/close", staff(a.cashClose))
+	mux.HandleFunc("GET /admin/cash/closings", staff(a.cashClosings))
+	mux.HandleFunc("GET /admin/promos", admin(a.listPromos))
+	mux.HandleFunc("POST /admin/promos", admin(a.savePromo))
+	mux.HandleFunc("PUT /admin/promos/{code}", admin(a.savePromo))
+	mux.HandleFunc("GET /admin/expenses", admin(a.listExpenses))
+	mux.HandleFunc("POST /admin/expenses", admin(a.createExpense))
+	mux.HandleFunc("DELETE /admin/expenses/{id}", admin(a.deleteExpense))
+	mux.HandleFunc("GET /admin/reports/pnl", admin(a.pnlReport))
+	mux.HandleFunc("GET /admin/consolidations", staff(a.listConsolidations))
+	mux.HandleFunc("POST /admin/consolidations/{id}/complete", staff(a.completeConsolidation))
+	mux.HandleFunc("POST /admin/consolidations/{id}/cancel", staff(a.cancelConsolidation))
+
 	mux.HandleFunc("GET /admin/audit", admin(a.listAudit))
 	mux.HandleFunc("GET /admin/settings", staff(a.getSettings))
 	mux.HandleFunc("PUT /admin/settings", admin(a.saveSettings))
@@ -161,6 +185,8 @@ func (a *App) Handler() http.Handler {
 	mux.HandleFunc("GET /public/branches", a.wrap(a.publicBranches))
 	mux.HandleFunc("GET /public/company", a.wrap(a.publicCompany))
 	mux.HandleFunc("GET /public/ops", a.wrap(a.publicOps))
+	mux.HandleFunc("GET /public/legal", a.wrap(a.publicLegal))
+	mux.HandleFunc("GET /public/webpush-key", a.wrap(a.publicWebPushKey))
 
 	// Харилцагч (нэвтэрсэн)
 	mux.HandleFunc("GET /my/routes", any(a.myRoutes))
@@ -184,6 +210,15 @@ func (a *App) Handler() http.Handler {
 	mux.HandleFunc("POST /my/deliveries/{id}/cancel", any(a.myCancelDelivery))
 	mux.HandleFunc("GET /my/claims", any(a.myClaims))
 	mux.HandleFunc("POST /my/claims", any(a.myCreateClaim))
+	mux.HandleFunc("GET /my/inbox", any(a.myInbox))
+	mux.HandleFunc("POST /my/inbox/read", any(a.myInboxRead))
+	mux.HandleFunc("POST /my/promo-check", any(a.myPromoCheck))
+	mux.HandleFunc("PUT /my/parcels/{id}/insurance", any(a.myInsurance))
+	mux.HandleFunc("GET /my/consolidations", any(a.myConsolidations))
+	mux.HandleFunc("POST /my/consolidations", any(a.myRequestConsolidation))
+	mux.HandleFunc("POST /my/consolidations/{id}/cancel", any(a.myCancelConsolidation))
+	mux.HandleFunc("POST /my/messenger-code", any(a.myMessengerCode))
+	mux.HandleFunc("DELETE /my/messenger", any(a.myMessengerUnlink))
 
 	// Зураг (гарын үсэгтэй URL)
 	mux.HandleFunc("GET /photos/{id}", a.wrap(a.servePhoto))
@@ -192,6 +227,10 @@ func (a *App) Handler() http.Handler {
 	mux.HandleFunc("POST /partner/v1/parcels", a.partnerAuth(a.partnerImport))
 	mux.HandleFunc("GET /partner/v1/parcels", a.partnerAuth(a.partnerParcels))
 	mux.HandleFunc("POST /partner/v1/parcels/{code}/photo", a.partnerAuth(a.partnerPhoto))
+
+	// Facebook Messenger
+	mux.HandleFunc("GET /webhooks/messenger", a.wrap(a.messengerVerify))
+	mux.HandleFunc("POST /webhooks/messenger", a.wrap(a.messengerWebhook))
 
 	// QPay webhook
 	mux.HandleFunc("GET /qpay/callback", a.wrap(a.qpayCallback))
