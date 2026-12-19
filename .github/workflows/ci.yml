@@ -38,6 +38,9 @@ jobs:
           curl -fsS localhost:8080/health/db
           curl -fsS -X POST localhost:8080/auth/staff/login -H 'Content-Type: application/json' \
             -d '{"username":"admin","password":"admin"}' | grep -q password_change_required
+          curl -fsS localhost:8080/public/webpush-key | grep -q '"key":"B'
+      - name: Docker image (Render-тэй ижил build)
+        run: docker build -q -t naizuud-api ./api
 
   web:
     runs-on: ubuntu-latest
