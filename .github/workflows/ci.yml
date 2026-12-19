@@ -17,13 +17,11 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with: { go-version-file: api/go.mod, cache-dependency-path: api/go.sum }
-      - name: Migrations (давтаж ажиллуулахад алдаагүй эсэх)
+      - name: Migrations (дарааллаар нэг удаа, Supabase дээрхтэй ижил)
         env: { PGPASSWORD: postgres }
         run: |
-          for i in 1 2; do
-            for f in supabase/migrations/*.sql supabase/seed.sql; do
-              psql -h localhost -U postgres -v ON_ERROR_STOP=1 -q -f "$f"
-            done
+          for f in supabase/migrations/*.sql supabase/seed.sql; do
+            psql -h localhost -U postgres -v ON_ERROR_STOP=1 -q -f "$f"
           done
       - working-directory: api
         run: go vet ./... && go test ./...

@@ -9,6 +9,9 @@ on:
     branches: [main]
     paths: ["mobile/**", ".github/workflows/android.yml"]
 
+permissions:
+  contents: write # APK-г Release болгон нийтлэх
+
 jobs:
   apk:
     runs-on: ubuntu-latest
@@ -34,8 +37,24 @@ jobs:
           EXPO_PUBLIC_WEB_URL: ${{ vars.WEB_URL }}
           EXPO_PUBLIC_API_URL: ${{ vars.API_URL }}
         run: ./gradlew assembleRelease -PreactNativeArchitectures=armeabi-v7a,arm64-v8a --no-daemon
+      - name: Rename
+        id: apk
+        run: |
+          v=$(node -p "require('./mobile/app.json').expo.version")
+          f="naizuud-cargo-${v}-${{ github.run_number }}.apk"
+          cp mobile/android/app/build/outputs/apk/release/app-release.apk "$f"
+          echo "file=$f" >> "$GITHUB_OUTPUT"
+          echo "version=$v" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
           name: naizuud-cargo-apk
-          path: mobile/android/app/build/outputs/apk/release/*.apk
+          path: ${{ steps.apk.outputs.file }}
           retention-days: 30
+      # Releases хуудаснаас утсаараа шууд татаж суулгана (zip биш)
+      - name: Publish release
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          gh release create "android-${{ github.run_number }}" "${{ steps.apk.outputs.file }}" \
+            --title "Найзууд Карго Android ${{ steps.apk.outputs.version }} (#${{ github.run_number }})" \
+            --notes "Утасны хөтчөөр энэ хуудсыг нээж .apk файлыг татаад суулгана. Анх удаа «Тодорхойгүй эх сурвалжаас суулгах»-ыг зөвшөөрөх шаардлагатай. Commit: ${{ github.sha }}" \
+            --target "${{ github.sha }}" --latest
