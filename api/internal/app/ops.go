@@ -519,7 +519,7 @@ func (a *App) servePhoto(w http.ResponseWriter, r *http.Request) error {
 func (a *App) pickupToken(customerID string, exp int64) string {
 	m := hmac.New(sha256.New, []byte(a.cfg.JWTSecret+":pickup"))
 	fmt.Fprintf(m, "%s:%d", customerID, exp)
-	sig := base64.RawURLEncoding.EncodeToString(m.Sum(nil)[:16])
+	sig := hex.EncodeToString(m.Sum(nil)[:16]) // hex: сканнер том/жижиг үсэг андуурсан ч таниулна
 	return fmt.Sprintf("NZP.%s.%d.%s", customerID, exp, sig)
 }
 
@@ -533,7 +533,12 @@ func (a *App) resolvePickup(w http.ResponseWriter, r *http.Request) error {
 	if err := readJSON(r, &in); err != nil {
 		return err
 	}
+	// Сканнер Caps Lock-той байсан ч таних: id, гарын үсэг нь жижиг hex
 	parts := strings.Split(strings.TrimSpace(in.Token), ".")
+	if len(parts) == 4 {
+		parts[0], parts[1], parts[3] = strings.ToUpper(parts[0]), strings.ToLower(parts[1]), strings.ToLower(parts[3])
+		in.Token = strings.Join(parts, ".")
+	}
 	if len(parts) != 4 || parts[0] != "NZP" {
 		return errf(http.StatusBadRequest, "QR буруу")
 	}

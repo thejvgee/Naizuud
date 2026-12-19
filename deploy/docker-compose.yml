@@ -1,0 +1,27 @@
+# Найзууд Карго — API-г VPS дээр ажиллуулах.
+# Ашиглах: cp .env.example .env  (утгуудаа бөглөнө)  →  docker compose up -d --build
+# Порт гадагш нээхгүй: интернэтээс зөвхөн Cloudflare Tunnel-ээр (HTTPS) хандана.
+services:
+  api:
+    build: ../api
+    restart: always
+    env_file: .env
+    environment:
+      ADDR: ":8080"
+      TRUST_PROXY: cloudflare
+    healthcheck:
+      test: ["CMD", "/api", "-healthcheck"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    logging:
+      driver: json-file
+      options: { max-size: "20m", max-file: "5" }
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    restart: always
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN}
+    depends_on: [api]

@@ -9,6 +9,9 @@ import { Badge, Button, Card, Field, Input, PageHeader, Select, cn } from "@/com
 import { LabelSheet } from "@/components/Labels";
 import { OcrScan } from "@/components/OcrScan";
 import { extractCandidates, fixLayout, type Candidates } from "@/lib/scan";
+import { ops } from "@/lib/ops-api";
+import { PhotoPanel } from "@/components/OpsPanels";
+import { useAuthBranch } from "@/components/Shell";
 
 type Mode = "receive" | "check" | "deliver";
 interface Resolved { raw: string; source: string; tracks: { code: string; parcel: Parcel | null }[]; owner: Profile | null; layoutFixed: boolean }
@@ -23,6 +26,9 @@ export default function Receive() {
   const [log, setLog] = useState<Log[]>([]);
   const [last, setLast] = useState<Parcel | null>(null);
   const [weight, setWeight] = useState("");
+  const [shelf, setShelf] = useState("");
+  const [balance, setBalance] = useState(0);
+  const myBranch = useAuthBranch();
   const [autoPrint, setAutoPrint] = useState(false);
   const [newRoute, setNewRoute] = useState("");
   const [missing, setMissing] = useState<string | null>(null);
@@ -34,7 +40,7 @@ export default function Receive() {
   const ref = useRef<HTMLTextAreaElement>(null);
   const enterTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const branch = branchId || lk.branches[0]?.id || "";
+  const branch = branchId || myBranch || lk.branches[0]?.id || "";
   useEffect(() => ref.current?.focus(), [mode, last, cust]);
 
   const push = (l: Omit<Log, "at">) => setLog((x) => [{ ...l, at: new Date().toISOString() }, ...x].slice(0, 50));
@@ -46,9 +52,12 @@ export default function Receive() {
     const st = arrivedOf(p);
     if (!st) { push({ code: c, ok: false, msg: "Чиглэлд «салбарт ирсэн» төлөв тохируулаагүй" }); return; }
     if (p.status_id === st.id && p.branch_id === branch && !weight) { setLast(p); push({ code: c, ok: true, msg: "Аль хэдийн хүлээн авсан" }); return; }
-    const upd = await api.updateParcel(p.id, { status_id: st.id, branch_id: branch, ...(weight ? { weight_kg: +weight } : {}), event_note: "Скан" });
-    setLast(upd); setWeight(""); setMissing(null);
-    push({ code: c, ok: true, msg: `${st.name}${lk.customer(p.customer_id) ? "" : " · ЭЗЭНГҮЙ"}` });
+    // Тавиур: гараар оруулсан эсвэл тухайн харилцагчийн бусад ачаа байгаа тавиур
+    let sh = shelf.trim().toUpperCase() || p.shelf || "";
+    if (!sh && p.customer_id) sh = (await ops.shelfSuggest(p.customer_id, branch).catch(() => ({ shelf: "" }))).shelf;
+    const upd = await api.updateParcel(p.id, { status_id: st.id, branch_id: branch, ...(weight ? { weight_kg: +weight } : {}), ...(sh ? { shelf: sh } : {}), event_note: "Скан" });
+    setLast(upd); setWeight(""); setShelf(""); setMissing(null);
+    push({ code: c, ok: true, msg: `${st.name}${sh ? ` · тавиур ${sh}` : ""}${lk.customer(p.customer_id) ? "" : " · ЭЗЭНГҮЙ"}` });
     if (autoPrint) setTimeout(() => window.print(), 150);
   };
 
@@ -57,16 +66,22 @@ export default function Receive() {
     const r = lk.route(newRoute) ?? lk.routes[0];
     const st = r.statuses.find((s) => s.is_arrived) ?? r.statuses[0];
     const owner = res?.owner;
-    await api.importParcels([{ track_code: missing, route_id: r.id, status_id: st.id, weight_kg: +weight || undefined, ...(owner ? { customer_phone: owner.phone } : {}) }]);
+    await api.importParcels([{ track_code: missing, route_id: r.id, status_id: st.id, weight_kg: +weight || undefined, ...(shelf ? { shelf: shelf.trim().toUpperCase() } : {}), ...(owner ? { customer_phone: owner.phone } : {}) }]);
     toast(owner ? `Шинээр бүртгэлээ · ${owner.customer_code}` : "Шинээр бүртгэлээ (эзэнгүй)");
     const p = await api.getParcelByCode(missing);
-    setLast(p); setMissing(null); setWeight("");
+    setLast(p); setMissing(null); setWeight(""); setShelf("");
   };
 
   const loadCustomer = async (raw: string) => {
     let customer: Profile | undefined;
+    // Харилцагчийн апп дээрх олгох QR (NZP.<id>.<хугацаа>.<гарын үсэг>)
+    const t = raw.trim();
+    if (/^NZP\./i.test(t)) {
+      try { customer = await ops.resolvePickup("NZP." + t.slice(4)); }
+      catch (e) { toast("Олгох QR: " + (e as Error).message, "err"); return; }
+    }
     const ph = normPhone(raw);
-    if (ph.length === 8 && /^\d+$/.test(raw.trim())) customer = lk.customers.find((c) => c.phone === ph);
+    if (!customer && ph.length === 8 && /^\d+$/.test(raw.trim())) customer = lk.customers.find((c) => c.phone === ph);
     if (!customer) {
       const p = await api.getParcelByCode(raw);
       customer = p ? lk.customer(p.customer_id) : lk.customers.find((c) => c.customer_code === raw.trim().toUpperCase());
@@ -75,6 +90,7 @@ export default function Receive() {
     const all = await api.listParcels({ q: customer.phone });
     const list = all.filter((p) => p.customer_id === customer!.id && arrivedOf(p)?.id === p.status_id);
     setCust(customer); setReady(list); setPick(new Set(list.map((p) => p.id)));
+    ops.wallet(customer.id).then((w) => setBalance(w.balance)).catch(() => setBalance(0));
   };
 
   /** Скан/OCR-ийн агуулгаас код ялгаж, бүртгэлтэй ачаа, эзнийг олно */
@@ -93,6 +109,7 @@ export default function Receive() {
   const process = async (input: string, source: string, pre?: Candidates) => {
     if (mode === "deliver") {
       const { text } = fixLayout(input);
+      if (/^NZP\./i.test(text.trim())) return loadCustomer(text.trim());
       const c = pre ?? extractCandidates(text);
       return loadCustomer(c.customers[0] ?? (c.tracks.length && !/^\d{8}$/.test(text.trim()) ? c.tracks[0] : text.trim()));
     }
@@ -126,14 +143,16 @@ export default function Receive() {
   };
 
   const chosen = ready.filter((p) => pick.has(p.id));
-  const due = chosen.filter((p) => !p.paid).reduce((s, p) => s + p.price, 0);
+  const due = chosen.filter((p) => !p.paid).reduce((s, p) => s + p.price + (p.storage_fee ?? 0), 0);
 
   const deliver = async (method: PaymentMethod | null) => {
     if (!cust || !chosen.length) return;
     const unpaid = chosen.filter((p) => !p.paid);
-    if (method && unpaid.length) await api.createPayment({ customer_id: cust.id, amount: due, method, parcel_ids: unpaid.map((p) => p.id) });
+    if (method === "wallet" && unpaid.length) await ops.payWallet(cust.id, unpaid.map((p) => p.id));
+    else if (method && unpaid.length) await api.createPayment({ customer_id: cust.id, amount: due, method, parcel_ids: unpaid.map((p) => p.id) });
     for (const p of chosen) { const f = finalOf(p); if (f) await api.updateParcel(p.id, { status_id: f.id, event_note: "Олгосон" }); }
     toast(`${chosen.length} ачаа олголоо`);
+    lk.refresh();
     setCust(null); setReady([]);
   };
 
@@ -159,7 +178,7 @@ export default function Receive() {
               <ScanBarcode className="absolute top-1/2 left-4 -translate-y-1/2 text-mut" />
               <textarea ref={ref} autoFocus rows={1} value={code} onChange={(e) => setCode(e.target.value)} onKeyDown={onKey} aria-label="Скан"
                 className="h-16 w-full resize-none rounded-lg border border-line bg-panel py-4 pr-3 pl-14 font-mono text-xl leading-8 outline-none placeholder:font-sans placeholder:text-lg focus:border-brand focus:ring-2 focus:ring-brand/20"
-                placeholder={mode === "deliver" ? "Трак, утас эсвэл NZ код" : "QR / баркод уншуулна уу"} />
+                placeholder={mode === "deliver" ? "Олгох QR, трак, утас эсвэл NZ код" : "QR / баркод уншуулна уу"} />
             </div>
             <OcrScan onResult={(raw, c, src) => run(raw, src, c)} />
             <Button className="h-16 px-6">OK</Button>
@@ -188,6 +207,7 @@ export default function Receive() {
           {mode === "receive" && (
             <div className="mt-4 flex flex-wrap items-end gap-3">
               <Field label="Жин (кг, заавал биш)"><Input type="number" step="0.01" value={weight} onChange={(e) => setWeight(e.target.value)} className="w-36" /></Field>
+              <Field label="Тавиур (хоосон бол автоматаар)"><Input value={shelf} onChange={(e) => setShelf(e.target.value.toUpperCase())} placeholder="A-12" className="w-36" /></Field>
               <label className="flex h-10 items-center gap-2 text-sm"><input type="checkbox" checked={autoPrint} onChange={(e) => setAutoPrint(e.target.checked)} />Скан бүрт шошго хэвлэх</label>
             </div>
           )}
@@ -218,6 +238,8 @@ export default function Receive() {
                 <div className="font-mono text-lg font-bold">{last.track_code}</div>
                 <div className="mt-1 text-3xl font-extrabold">{c ? `${c.customer_code} · ${c.phone}` : <span className="text-red-600">ЭЗЭНГҮЙ</span>}</div>
                 <div className="mt-1 text-mut">{c?.name} · {lk.route(last.route_id)?.name} · {kg(last.chargeable_kg)} · {money(last.price)}</div>
+                {last.shelf && <div className="mt-2 inline-block rounded-lg bg-accent px-3 py-1 text-2xl font-extrabold text-white">Тавиур {last.shelf}</div>}
+                <div className="mt-3"><PhotoPanel parcelId={last.id} compact /></div>
                 <div className="hidden print:block"><LabelSheet parcels={[last]} /></div>
               </div>
             );
@@ -226,7 +248,7 @@ export default function Receive() {
           {mode === "deliver" && cust && (
             <div className="mt-4">
               <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-                <div><div className="text-2xl font-extrabold">{cust.customer_code} · {cust.phone}</div><div className="text-mut">{cust.name}</div></div>
+                <div><div className="text-2xl font-extrabold">{cust.customer_code} · {cust.phone}</div><div className="text-mut">{cust.name}{balance > 0 && ` · Түрийвч ${money(balance)}`}</div></div>
                 <div className="text-right"><div className="text-xs text-mut">Төлөх</div><div className="text-3xl font-extrabold text-accent">{money(due)}</div></div>
               </div>
               {ready.length === 0 ? <p className="text-mut">Олгоход бэлэн ачаа алга.</p> : (
@@ -234,7 +256,8 @@ export default function Receive() {
                   {ready.map((p) => (
                     <label key={p.id} className="flex cursor-pointer items-center gap-3 rounded-lg border border-line p-3">
                       <input type="checkbox" checked={pick.has(p.id)} onChange={() => setPick((s) => { const n = new Set(s); if (n.has(p.id)) n.delete(p.id); else n.add(p.id); return n; })} />
-                      <span className="flex-1 font-mono text-sm">{p.track_code}</span>
+                      <span className="flex-1 font-mono text-sm">{p.track_code}{p.shelf && <Badge tone="orange" className="ml-2">{p.shelf}</Badge>}</span>
+                      {!!p.storage_fee && <span className="text-xs text-accent">+ хадгалалт {money(p.storage_fee)}</span>}
                       <span className="text-sm text-mut">{kg(p.chargeable_kg)}</span>
                       <b>{money(p.price)}</b>
                       <Badge tone={p.paid ? "green" : "orange"}>{p.paid ? "Төлсөн" : "Төлөөгүй"}</Badge>
@@ -245,6 +268,7 @@ export default function Receive() {
                       <Button variant="accent" onClick={() => deliver("cash")}>Бэлнээр авч олгох</Button>
                       <Button variant="outline" onClick={() => deliver("transfer")}>Шилжүүлгээр авч олгох</Button>
                       <Button variant="outline" onClick={() => deliver("qpay")}>QPay-ээр төлсөн, олгох</Button>
+                      {balance >= due && <Button variant="outline" onClick={() => deliver("wallet")}>Түрийвчээс ({money(balance)}) төлж олгох</Button>}
                     </> : <Button variant="accent" onClick={() => deliver(null)} disabled={!chosen.length}>{chosen.length} ачаа олгох</Button>}
                   </div>
                 </div>

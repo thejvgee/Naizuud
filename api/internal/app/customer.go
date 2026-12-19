@@ -40,6 +40,15 @@ func (a *App) publicCompany(w http.ResponseWriter, r *http.Request) error {
 	return ok(w, s.Company)
 }
 
+// publicOps: харилцагчид харагдах үйлчилгээний нөхцөл (хадгалалт, хүргэлт, урамшуулал)
+func (a *App) publicOps(w http.ResponseWriter, r *http.Request) error {
+	s, err := a.loadSettings(r.Context())
+	if err != nil {
+		return err
+	}
+	return ok(w, s.Ops)
+}
+
 // ---------- Миний ----------
 
 func (a *App) myRoutes(w http.ResponseWriter, r *http.Request) error {

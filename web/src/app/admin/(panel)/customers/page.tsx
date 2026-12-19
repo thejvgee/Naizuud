@@ -22,7 +22,7 @@ export default function Customers() {
       if (!p.customer_id) return;
       const s = m.get(p.customer_id) ?? { n: 0, due: 0, ready: 0 };
       s.n++;
-      if (!p.paid) s.due += p.price;
+      if (!p.paid) s.due += p.price + (p.storage_fee ?? 0);
       if (lk.status(p.status_id)?.is_arrived) s.ready++;
       m.set(p.customer_id, s);
     });
@@ -35,7 +35,7 @@ export default function Customers() {
         actions={<Button variant="accent" onClick={() => setEdit({ id: "", phone: "", name: "", role: "customer", customer_code: null, branch_id: lk.branches[0]?.id ?? null, active: true, created_at: "" })}><Plus size={16} />Харилцагч нэмэх</Button>} />
       <Card className="mb-4 p-3"><Input placeholder="Утас, нэр, NZ кодоор хайх" value={q} onChange={(e) => setQ(e.target.value)} /></Card>
       <Card className="p-0">
-        <Table head={["Код", "Утас", "Нэр", "Салбар", "Ачаа", "Авахад бэлэн", "Төлөөгүй", "Бүртгүүлсэн", ""]}
+        <Table head={["Код", "Утас", "Нэр", "Салбар", "Ачаа", "Авахад бэлэн", "Төлөөгүй", "Түрийвч", "Бүртгүүлсэн", ""]}
           empty={data && !data.length && <Empty>Харилцагч олдсонгүй.</Empty>}>
           {data?.map((c) => {
             const s = stats.get(c.id);
@@ -48,6 +48,7 @@ export default function Customers() {
                 <td><Link className="font-semibold text-brand underline dark:text-blue-300" href={`/admin/parcels?q=${c.phone}`}>{s?.n ?? 0}</Link></td>
                 <td>{s?.ready ? <Badge tone="orange">{s.ready}</Badge> : "—"}</td>
                 <td className={s?.due ? "font-semibold text-accent" : "text-mut"}>{s?.due ? money(s.due) : "—"}</td>
+                <td className={c.balance ? "font-semibold text-emerald-600" : "text-mut"}>{c.balance ? money(c.balance) : "—"}</td>
                 <td className="text-mut">{day(c.created_at)}</td>
                 <td className="text-right"><Button variant="outline" size="sm" onClick={() => setEdit({ ...c })}>Засах</Button></td>
               </tr>

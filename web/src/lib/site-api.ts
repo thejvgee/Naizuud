@@ -19,7 +19,7 @@ export interface PayInvoice {
 
 export interface SiteApi {
   requestOtp(phone: string): Promise<void>;
-  verifyOtp(phone: string, code: string): Promise<{ token: string; profile: Profile }>;
+  verifyOtp(phone: string, code: string, ref?: string): Promise<{ token: string; profile: Profile }>;
   me(): Promise<Profile>;
   routes(): Promise<Route[]>;
   branches(): Promise<Branch[]>;
@@ -63,7 +63,7 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
 
 const httpSite: SiteApi = {
   requestOtp: (phone) => call("POST", "/auth/otp", { phone }),
-  verifyOtp: (phone, code) => call("POST", "/auth/verify", { phone, code }),
+  verifyOtp: (phone, code, ref) => call("POST", "/auth/verify", { phone, code, ref }),
   me: () => call("GET", "/me"),
   routes: () => call("GET", "/public/routes"),
   branches: () => call("GET", "/public/branches"),

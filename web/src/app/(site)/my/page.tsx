@@ -9,8 +9,12 @@ import { useToast } from "@/lib/hooks";
 import { useSession } from "@/components/site/session";
 import { QPayDialog } from "@/components/site/QPayDialog";
 import { Badge, Button, cn, Field, Input, Select, Textarea } from "@/components/ui";
+import { ClaimsTab, DeliveryTab, ParcelPhotos, PickupTab, WalletTab } from "@/components/site/MyOps";
+import { myOps } from "@/lib/ops-api";
+import type { OpsSettings } from "@/lib/types";
 
-type Tab = "parcels" | "register" | "address" | "profile";
+type Tab = "parcels" | "register" | "pickup" | "delivery" | "wallet" | "claims" | "address" | "profile";
+const TAB_IDS: Tab[] = ["parcels", "register", "pickup", "delivery", "wallet", "claims", "address", "profile"];
 type Filter = "all" | "transit" | "arrived" | "done";
 
 export default function MyPage() {
@@ -24,7 +28,9 @@ function Loading() {
 function My() {
   const { me, ready, requireLogin } = useSession();
   const sp = useSearchParams();
-  const [tab, setTab] = useState<Tab>("parcels");
+  const [tab, setTabState] = useState<Tab>(() => (TAB_IDS.includes(sp.get("tab") as Tab) ? (sp.get("tab") as Tab) : "parcels"));
+  const setTab = (t: Tab) => { setTabState(t); window.history.replaceState(null, "", t === "parcels" ? "/my" : `/my?tab=${t}`); };
+  const [terms, setTerms] = useState<OpsSettings | null>(null);
   const [regCode, setRegCode] = useState("");
   const [routes, setRoutes] = useState<Route[]>([]);
   const [parcels, setParcels] = useState<Parcel[] | null>(null);
@@ -38,6 +44,7 @@ function My() {
   useEffect(() => {
     if (!me) return;
     siteApi.myRoutes().then(setRoutes).catch(() => {});
+    myOps.terms().then(setTerms).catch(() => {});
     reload();
   }, [me, reload]);
 
@@ -55,6 +62,10 @@ function My() {
   const TABS: { id: Tab; label: string }[] = [
     { id: "parcels", label: "Миний ачаа" },
     { id: "register", label: "Трак бүртгэх" },
+    { id: "pickup", label: "Ачаа авах QR" },
+    { id: "delivery", label: "Хүргэлт" },
+    { id: "wallet", label: "Түрийвч, төлбөр" },
+    { id: "claims", label: "Гомдол" },
     { id: "address", label: "Агуулахын хаяг" },
     { id: "profile", label: "Профайл" },
   ];
@@ -84,6 +95,10 @@ function My() {
       <div className="mx-auto max-w-[1100px] px-4 py-6 md:px-6">
         {tab === "parcels" && <Parcels routes={routes} parcels={parcels} reload={reload} initialTrack={sp.get("track") ?? ""} onRegister={(c) => { setRegCode(c); setTab("register"); }} />}
         {tab === "register" && <Register routes={routes} initial={regCode} onDone={() => { setRegCode(""); reload(); setTab("parcels"); }} />}
+        {tab === "pickup" && <PickupTab me={me} routes={routes} parcels={parcels ?? []} />}
+        {tab === "delivery" && <DeliveryTab me={me} routes={routes} parcels={parcels ?? []} fee={terms?.delivery_fee ?? 0} />}
+        {tab === "wallet" && <WalletTab me={me} bonus={terms?.referral_bonus ?? 0} />}
+        {tab === "claims" && <ClaimsTab parcels={parcels ?? []} />}
         {tab === "address" && <Addresses routes={routes} />}
         {tab === "profile" && <ProfileTab />}
       </div>
@@ -157,7 +172,15 @@ function Parcels({ routes, parcels, reload, initialTrack, onRegister }: {
   }, [parcels, group]);
   const payable = (parcels ?? []).filter((p) => !p.paid && p.price > 0);
   const selected = payable.filter((p) => sel.has(p.id));
-  const total = selected.reduce((a, p) => a + p.price, 0);
+  const total = selected.reduce((a, p) => a + p.price + (p.storage_fee ?? 0), 0);
+  const [balance, setBalance] = useState(0);
+  useEffect(() => { myOps.wallet().then((w) => setBalance(w.balance)).catch(() => {}); }, [parcels]);
+  const payWallet = async () => {
+    setPaying(true);
+    try { await myOps.payWallet(selected.map((p) => p.id)); setSel(new Set()); toast("Түрийвчээс төллөө", "ok"); reload(); }
+    catch (e) { toast((e as Error).message, "err"); }
+    finally { setPaying(false); }
+  };
 
   const pay = async () => {
     setPaying(true);
@@ -236,6 +259,9 @@ function Parcels({ routes, parcels, reload, initialTrack, onRegister }: {
               <div className="text-xs text-mut">Төлөх дүн</div>
               <div className="text-xl font-extrabold">{money(total)}</div>
             </div>
+            {balance > 0 && balance >= total && selected.length > 0 && (
+              <Button variant="outline" disabled={paying} onClick={payWallet}>Түрийвчээс ({money(balance)})</Button>
+            )}
             <Button variant="accent" disabled={!selected.length || paying} onClick={pay}><Wallet size={16} />QPay-ээр төлөх</Button>
           </div>
         </div>
@@ -279,7 +305,9 @@ function ParcelCard({ p, info, open, onToggle, selectable, selected, onSelect, o
             <Badge tone={s?.is_final ? "green" : s?.is_arrived ? "orange" : "blue"}>{s?.name ?? "—"}</Badge>
             {p.price > 0 && (p.paid ? <Badge tone="green">Төлсөн</Badge> : <Badge tone="red">Төлөөгүй</Badge>)}
           </div>
-          <div className="mt-1 text-sm text-mut">{r?.name} · {dt(p.updated_at)}</div>
+          <div className="mt-1 text-sm text-mut">{r?.name} · {dt(p.updated_at)}
+            {p.shipment_code && !s?.is_arrived && !s?.is_final && <> · Ачилт {p.shipment_code}{p.shipment_eta && <b className="text-ink"> · хүрэх {p.shipment_eta}</b>}</>}
+          </div>
           {/* Явцын мөр */}
           <ol className="mt-4 flex items-center" aria-label="Явц">
             {steps.map((st, i) => (
@@ -296,6 +324,7 @@ function ParcelCard({ p, info, open, onToggle, selectable, selected, onSelect, o
         </button>
         <div className="shrink-0 text-right">
           <div className="text-lg font-extrabold">{p.price ? money(p.price) : "—"}</div>
+          {!!p.storage_fee && <div className="text-xs font-semibold text-accent">+{money(p.storage_fee)} хадгалалт</div>}
           <div className="text-xs text-mut">{kg(p.chargeable_kg || p.weight_kg)}</div>
           <ChevronDown size={18} className={cn("mt-2 ml-auto text-mut transition", open && "rotate-180")} />
         </div>
@@ -322,8 +351,11 @@ function ParcelCard({ p, info, open, onToggle, selectable, selected, onSelect, o
             <dt className="text-mut">Тооцох жин</dt><dd>{kg(p.chargeable_kg)}</dd>
             <dt className="text-mut">Бүртгэсэн</dt><dd>{dt(p.created_at)}</dd>
             {p.note && <><dt className="text-mut">Тэмдэглэл</dt><dd>{p.note}</dd></>}
+            {s?.is_arrived && p.arrived_at && <><dt className="text-mut">Салбарт ирсэн</dt><dd>{dt(p.arrived_at)}</dd></>}
+            {!!p.storage_fee && <><dt className="text-mut">Хадгалалтын төлбөр</dt><dd className="text-accent">{money(p.storage_fee)}</dd></>}
             {canDelete && <dd className="col-span-2 pt-2"><Button variant="ghost" size="sm" onClick={del} className="text-red-600"><Trash2 size={14} />Бүртгэл устгах</Button></dd>}
           </dl>
+          <ParcelPhotos parcelId={p.id} />
         </div>
       )}
     </li>

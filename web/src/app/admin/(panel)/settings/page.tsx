@@ -12,6 +12,8 @@ export default function SettingsPage() {
   const [cur, setCur] = useState("");
   useEffect(() => { api.getSettings().then(setS); }, []);
   if (!s) return <PageHeader title="Ерөнхий тохиргоо" />;
+  const o = s.ops ?? { storage_free_days: 14, storage_fee_per_day: 500, delivery_fee: 5000, referral_bonus: 2000 };
+  const setO = (k: keyof typeof o, v: number) => setS({ ...s, ops: { ...o, [k]: v } });
 
   const save = async () => { await api.saveSettings(s); toast("Хадгаллаа"); };
 
@@ -45,6 +47,14 @@ export default function SettingsPage() {
                 </div>
               </div>
             </div>
+          </div>
+        </Card>
+        <Card title="Агуулах, хүргэлт, урамшуулал">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Үнэгүй хадгалах хоног" hint="УБ-д ирснээс хойш"><Input type="number" min={0} value={o.storage_free_days} onChange={(e) => setO("storage_free_days", +e.target.value)} /></Field>
+            <Field label="Хадгалалтын төлбөр / хоног (₮)" hint="0 бол авахгүй"><Input type="number" min={0} value={o.storage_fee_per_day} onChange={(e) => setO("storage_fee_per_day", +e.target.value)} /></Field>
+            <Field label="УБ дотор хүргэлтийн төлбөр (₮)"><Input type="number" min={0} value={o.delivery_fee} onChange={(e) => setO("delivery_fee", +e.target.value)} /></Field>
+            <Field label="Найзаа урьсны урамшуулал (₮)" hint="Урьсан найз анх төлбөр төлөхөд түрийвчинд орно"><Input type="number" min={0} value={o.referral_bonus} onChange={(e) => setO("referral_bonus", +e.target.value)} /></Field>
           </div>
         </Card>
       </div>

@@ -5,6 +5,8 @@ import { api } from "@/lib/api";
 import { useLoad, useLookup } from "@/lib/hooks";
 import { PAYMENT_METHOD_LABEL, day, money } from "@/lib/format";
 import { downloadXlsx } from "@/lib/excel";
+import { ops } from "@/lib/ops-api";
+import { kg } from "@/lib/format";
 import { Button, Card, Field, Input, PageHeader, Stat, Table } from "@/components/ui";
 
 const ymd = (d: Date) => d.toLocaleDateString("sv");
@@ -82,6 +84,41 @@ export default function Reports() {
           </div>
         </Card>
       </div>
+      <ShipmentProfit />
     </>
+  );
+}
+
+/** Ачилт бүрийн ашиг: манай орлого ба түншийн нэхэмжлэлийн зөрүү */
+function ShipmentProfit() {
+  const lk = useLookup();
+  const { data } = useLoad(() => ops.shipmentReport());
+  const rows = data ?? [];
+  const exp = () => downloadXlsx("achilt-ashig.xlsx", [{ name: "Ачилт", rows: rows.map((r) => ({
+    "Код": r.code, "Чиглэл": lk.route(r.route_id)?.name ?? "", "Ачаа": r.count, "Манай кг": +r.our_kg.toFixed(2), "Түнш кг": +r.billed_kg.toFixed(2),
+    "Орлого": r.revenue, "Цуглуулсан": r.collected, "Зардал ₮": Math.round(r.cost_mnt), "Ашиг": Math.round(r.revenue - r.cost_mnt),
+  })) }]);
+  return (
+    <Card className="mt-4 p-0 pt-5 [&>div:first-child]:px-5" title="Ачилтын ашиг, түнштэй тооцоо нийлэх" action={<Button size="sm" variant="outline" onClick={exp} disabled={!rows.length}><Download size={14} />Excel</Button>}>
+      <Table head={["Ачилт", "Чиглэл", "Ачаа", "Манай кг", "Түнш кг", "Зөрүү", "Орлого", "Цуглуулсан", "Зардал", "Ашиг"]}>
+        {rows.map((r) => {
+          const diff = r.billed_kg - r.our_kg;
+          return (
+            <tr key={r.id}>
+              <td className="font-mono font-bold">{r.code}</td>
+              <td>{lk.route(r.route_id)?.name}</td>
+              <td>{r.count}</td>
+              <td>{kg(r.our_kg)}</td>
+              <td>{r.billed_kg ? kg(r.billed_kg) : "—"}</td>
+              <td className={r.billed_kg && Math.abs(diff) > 0.5 ? "font-semibold text-red-600" : "text-mut"}>{r.billed_kg ? diff.toFixed(2) : "—"}</td>
+              <td>{money(r.revenue)}</td>
+              <td>{money(r.collected)}</td>
+              <td>{money(r.cost_mnt)}</td>
+              <td className={r.revenue - r.cost_mnt < 0 ? "font-bold text-red-600" : "font-bold text-emerald-600"}>{money(r.revenue - r.cost_mnt)}</td>
+            </tr>
+          );
+        })}
+      </Table>
+    </Card>
   );
 }

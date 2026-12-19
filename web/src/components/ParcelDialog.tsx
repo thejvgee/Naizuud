@@ -5,8 +5,9 @@ import { useLookup, useToast } from "@/lib/hooks";
 import type { Parcel, ParcelEvent } from "@/lib/types";
 import { dt, kg, money, normPhone } from "@/lib/format";
 import { chargeableKg, parcelPrice, volumetricKg } from "@/lib/pricing";
-import { Badge, Button, Dialog, Field, Input, Select, Switch, Textarea } from "./ui";
+import { Badge, Button, Dialog, Field, Input, Select, Textarea } from "./ui";
 import { LabelSheet } from "./Labels";
+import { PhotoPanel } from "./OpsPanels";
 
 export function ParcelDialog({ parcel, onClose, onSaved }: { parcel: Parcel | null; onClose: () => void; onSaved: () => void }) {
   const lk = useLookup();
@@ -45,7 +46,7 @@ export function ParcelDialog({ parcel, onClose, onSaved }: { parcel: Parcel | nu
       await api.updateParcel(p.id, {
         route_id: p.route_id, status_id: p.status_id, branch_id: p.branch_id, customer_id,
         weight_kg: +p.weight_kg || 0, length_cm: p.length_cm || null, width_cm: p.width_cm || null, height_cm: p.height_cm || null,
-        paid: p.paid, note: p.note,
+        note: p.note, shelf: (p.shelf ?? "").trim().toUpperCase(),
       });
       lk.refresh();
       toast("Хадгаллаа");
@@ -104,9 +105,19 @@ export function ParcelDialog({ parcel, onClose, onSaved }: { parcel: Parcel | nu
           Эзэлхүүн жин <b>{kg(vol)}</b> · Тооцох жин <b>{kg(ck)}</b> · {route && <>Үнэ {money(route.price_per_kg)}/кг, доод {money(route.min_fee)} · </>}
           Төлбөр <b className="text-accent">{money(price)}</b>
         </div>
+        <Field label="Тавиурын байршил" hint="Жишээ: A-12. УБ-д хүлээн авахдаа оноох"><Input value={p.shelf ?? ""} onChange={(e) => set("shelf", e.target.value.toUpperCase())} placeholder="A-12" /></Field>
+        <div className="grid content-end gap-1 text-sm text-mut">
+          {p.shipment_code && <div>Ачилт: <b className="text-ink">{p.shipment_code}</b>{p.shipment_eta && ` · хүрэх ${p.shipment_eta}`}</div>}
+          {p.arrived_at && <div>УБ-д ирсэн: <b className="text-ink">{dt(p.arrived_at)}</b></div>}
+          {!!p.storage_fee && <div className="text-accent">Хадгалалтын төлбөр: <b>{money(p.storage_fee)}</b></div>}
+        </div>
         <Field label="Тайлбар" className="md:col-span-2"><Textarea value={p.note} onChange={(e) => set("note", e.target.value)} className="min-h-16" /></Field>
-        <Switch checked={p.paid} onChange={(v) => set("paid", v)} label={p.paid ? "Төлбөр төлөгдсөн" : "Төлбөр төлөгдөөгүй"} />
+        <div><Badge tone={p.paid ? "green" : "orange"}>{p.paid ? "Төлбөр төлөгдсөн" : "Төлбөр төлөгдөөгүй"}</Badge>
+          <span className="ml-2 text-xs text-mut">Төлбөрийг «Скан / хүлээн авах» эсвэл QPay-ээр бүртгэнэ</span></div>
       </div>
+
+      <h4 className="mt-6 mb-2 font-bold">Зураг</h4>
+      <PhotoPanel parcelId={p.id} />
 
       <h4 className="mt-6 mb-2 font-bold">Түүх</h4>
       <ol className="grid gap-2 border-l-2 border-line pl-4 text-sm">

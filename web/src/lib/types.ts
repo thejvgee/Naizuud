@@ -47,6 +47,7 @@ export interface Profile {
   branch_id: string | null;
   active: boolean;
   created_at: string;
+  balance?: number;
 }
 
 export interface Parcel {
@@ -67,6 +68,13 @@ export interface Parcel {
   note: string;
   created_at: string;
   updated_at: string;
+  shipment_id?: string | null;
+  shelf?: string;
+  arrived_at?: string | null;
+  storage_paid?: number;
+  storage_fee?: number; // одоо төлөх хадгалалтын төлбөр
+  shipment_code?: string | null;
+  shipment_eta?: string | null;
 }
 
 export interface ParcelEvent {
@@ -104,7 +112,7 @@ export interface Order {
   updated_at: string;
 }
 
-export type PaymentMethod = "qpay" | "cash" | "transfer";
+export type PaymentMethod = "qpay" | "cash" | "transfer" | "wallet";
 export type PaymentStatus = "pending" | "paid" | "failed" | "refunded";
 
 export interface Payment {
@@ -118,6 +126,11 @@ export interface Payment {
   order_id: string | null;
   created_at: string;
   paid_at: string | null;
+  ebarimt_status?: "" | "skipped" | "pending" | "issued" | "failed";
+  ebarimt_id?: string | null;
+  ebarimt_lottery?: string | null;
+  ebarimt_qr?: string | null;
+  ebarimt_error?: string | null;
 }
 
 export interface Notification {
@@ -144,6 +157,14 @@ export interface Settings {
   fx_rates: Record<string, number>;
   order_service_fee_pct: number;
   company: { name: string; phone: string; facebook: string };
+  ops?: OpsSettings;
+}
+
+export interface OpsSettings {
+  storage_free_days: number;
+  storage_fee_per_day: number;
+  delivery_fee: number;
+  referral_bonus: number;
 }
 
 export interface ParcelInput {
@@ -155,6 +176,9 @@ export interface ParcelInput {
   width_cm?: number | null;
   height_cm?: number | null;
   customer_phone?: string;
+  customer_code?: string;
+  shipment_code?: string;
+  shelf?: string;
   note?: string;
 }
 
@@ -165,4 +189,97 @@ export interface ParcelQuery {
   branch_id?: string;
   paid?: "yes" | "no";
   owner?: "none";
+}
+
+export interface Shipment {
+  id: string;
+  code: string;
+  route_id: string;
+  status_id: string | null;
+  vehicle: string;
+  note: string;
+  departed_at: string | null;
+  eta: string | null;
+  created_at: string;
+  updated_at: string;
+  count: number;
+  total_kg: number;
+  revenue: number;
+}
+
+export interface PartnerBill {
+  id: string;
+  billed_kg: number;
+  amount: number;
+  currency: string;
+  fx_rate: number;
+  note: string;
+  created_at: string;
+}
+
+export interface ShipmentReportRow {
+  id: string;
+  code: string;
+  route_id: string;
+  created_at: string;
+  count: number;
+  our_kg: number;
+  revenue: number;
+  collected: number;
+  billed_kg: number;
+  cost_mnt: number;
+}
+
+export interface Photo { id: string; url: string }
+
+export type WalletReason = "refund" | "adjust" | "compensation" | "topup" | "payment" | "referral";
+export interface WalletTx {
+  id: number;
+  amount: number;
+  reason: WalletReason | string;
+  note: string;
+  ref_id: string | null;
+  created_at: string;
+}
+export interface Wallet { balance: number; transactions: WalletTx[] }
+
+export type DeliveryStatus = "requested" | "assigned" | "out" | "delivered" | "cancelled";
+export interface Delivery {
+  id: string;
+  customer_id: string;
+  parcel_ids: string[];
+  address: string;
+  phone: string;
+  note: string;
+  fee: number;
+  status: DeliveryStatus;
+  driver: string;
+  fee_paid: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export type ClaimType = "damaged" | "missing" | "wrong" | "late" | "other";
+export type ClaimStatus = "open" | "reviewing" | "resolved" | "rejected";
+export interface Claim {
+  id: string;
+  customer_id: string;
+  parcel_id: string | null;
+  type: ClaimType;
+  description: string;
+  status: ClaimStatus;
+  resolution: string;
+  compensation: number;
+  compensated_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Partner {
+  id: string;
+  name: string;
+  route_id: string;
+  key_hint: string;
+  active: boolean;
+  created_at: string;
 }

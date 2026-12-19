@@ -49,6 +49,9 @@ export const COLS = {
   height: ["өндөр", "height", "高"],
   phone: ["утас", "phone", "tel", "电话", "手机"],
   note: ["тайлбар", "note", "备注"],
+  customer: ["nz код", "харилцагчийн код", "код nz", "customer code", "customer_code", "客户编号", "唛头"],
+  shipment: ["ачилт", "машин", "shipment", "shipment code", "batch", "车次", "批次"],
+  shelf: ["тавиур", "shelf", "location", "货架"],
 };
 export function pick(row: Record<string, string>, names: string[]) {
   const k = Object.keys(row).find((h) => names.includes(h.toLowerCase().trim()));

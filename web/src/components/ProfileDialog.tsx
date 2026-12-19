@@ -4,12 +4,15 @@ import { useLookup, useToast } from "@/lib/hooks";
 import type { Profile } from "@/lib/types";
 import { ROLE_LABEL } from "@/lib/format";
 import { Button, Dialog, Field, Input, Select, Switch } from "./ui";
+import { WalletPanel } from "./OpsPanels";
+import { useAuthRole } from "./Shell";
 
 export function ProfileDialog({ value, onChange, onClose, onSaved, staff }: {
   value: Profile | null; onChange: (p: Profile) => void; onClose: () => void; onSaved: () => void; staff?: boolean;
 }) {
   const lk = useLookup();
   const toast = useToast();
+  const role = useAuthRole();
   if (!value) return null;
   const p = value;
   const save = async () => {
@@ -39,6 +42,7 @@ export function ProfileDialog({ value, onChange, onClose, onSaved, staff }: {
           </Select>
         </Field>
         {p.customer_code && <p className="text-sm text-mut">Харилцагчийн код: <b className="text-ink">{p.customer_code}</b></p>}
+        {p.id && p.role === "customer" && <WalletPanel customerId={p.id} canAdjust={role === "admin"} />}
         <Switch checked={p.active} onChange={(v) => onChange({ ...p, active: v })} label={p.active ? "Идэвхтэй" : "Хаагдсан"} />
       </div>
     </Dialog>

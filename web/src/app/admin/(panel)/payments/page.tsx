@@ -4,10 +4,22 @@ import { api } from "@/lib/api";
 import { useLoad, useLookup } from "@/lib/hooks";
 import type { PaymentMethod } from "@/lib/types";
 import { PAYMENT_METHOD_LABEL, PAYMENT_STATUS_LABEL, dt, money } from "@/lib/format";
-import { Badge, Card, Empty, Input, PageHeader, Select, Stat, Table } from "@/components/ui";
+import { Badge, Button, Card, Empty, Input, PageHeader, Select, Stat, Table } from "@/components/ui";
+import { EBARIMT_STATUS, ops } from "@/lib/ops-api";
+import { useToast } from "@/lib/hooks";
 
 export default function Payments() {
-  const { data } = useLoad(() => api.listPayments());
+  const { data, reload } = useLoad(() => api.listPayments());
+  const toast = useToast();
+  const [busy, setBusy] = useState("");
+  const retry = async (id: string) => {
+    setBusy(id);
+    try {
+      const p = await ops.retryEbarimt(id);
+      toast(p.ebarimt_status === "issued" ? "И-баримт гарлаа" : "И-баримт: " + (p.ebarimt_error || EBARIMT_STATUS[p.ebarimt_status ?? ""]), p.ebarimt_status === "issued" ? "ok" : "err");
+      reload();
+    } catch (e) { toast((e as Error).message, "err"); } finally { setBusy(""); }
+  };
   const lk = useLookup();
   const [method, setMethod] = useState<PaymentMethod | "">("");
   const [q, setQ] = useState("");
@@ -20,11 +32,12 @@ export default function Payments() {
   return (
     <>
       <PageHeader title="Төлбөр" desc="QPay төлбөр автоматаар (callback), бэлэн ба шилжүүлгийг салбар дээр бүртгэнэ" />
-      <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-4">
+      <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-5">
         <Stat label="Нийт орлого" value={money((data ?? []).filter((p) => p.status === "paid").reduce((s, p) => s + p.amount, 0))} tone="brand" />
         <Stat label="QPay" value={money(sum("qpay"))} />
         <Stat label="Бэлэн" value={money(sum("cash"))} />
         <Stat label="Шилжүүлэг" value={money(sum("transfer"))} />
+        <Stat label="Түрийвчээс" value={money(sum("wallet"))} />
       </div>
       <Card className="mb-4 p-3">
         <div className="grid gap-2 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
@@ -36,7 +49,7 @@ export default function Payments() {
         </div>
       </Card>
       <Card className="p-0">
-        <Table head={["Огноо", "Харилцагч", "Дүн", "Төрөл", "Төлөв", "Ачаа", "Нэхэмжлэл"]} empty={data && !list.length && <Empty>Төлбөр алга.</Empty>}>
+        <Table head={["Огноо", "Харилцагч", "Дүн", "Төрөл", "Төлөв", "Ачаа", "И-баримт", "Нэхэмжлэл"]} empty={data && !list.length && <Empty>Төлбөр алга.</Empty>}>
           {list.map((p) => {
             const c = lk.customer(p.customer_id);
             return (
@@ -47,6 +60,18 @@ export default function Payments() {
                 <td>{PAYMENT_METHOD_LABEL[p.method]}</td>
                 <td><Badge tone={p.status === "paid" ? "green" : p.status === "pending" ? "orange" : "red"}>{PAYMENT_STATUS_LABEL[p.status]}</Badge></td>
                 <td>{p.parcel_ids.length || (p.order_id ? "Захиалга" : "—")}</td>
+                <td className="text-xs">
+                  {p.status !== "paid" ? "—" : p.ebarimt_status === "issued" ? (
+                    <div><Badge tone="green">Гарсан</Badge><div className="mt-1 font-mono text-mut">{p.ebarimt_id}</div>{p.ebarimt_lottery && <div className="text-mut">Сугалаа: {p.ebarimt_lottery}</div>}</div>
+                  ) : (
+                    <div className="flex items-center gap-2">
+                      <Badge tone={p.ebarimt_status === "failed" ? "red" : "gray"}>{EBARIMT_STATUS[p.ebarimt_status ?? ""]}</Badge>
+                      {(p.ebarimt_status === "failed" || p.ebarimt_status === "skipped" || !p.ebarimt_status) && (
+                        <Button size="sm" variant="outline" disabled={busy === p.id} onClick={() => retry(p.id)} title={p.ebarimt_error ?? ""}>Дахин</Button>
+                      )}
+                    </div>
+                  )}
+                </td>
                 <td className="font-mono text-xs text-mut">{p.qpay_invoice_id ?? "—"}</td>
               </tr>
             );

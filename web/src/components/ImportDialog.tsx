@@ -35,6 +35,9 @@ export function ImportDialog({ open, onClose, onDone }: { open: boolean; onClose
         weight_kg: +pick(r, COLS.weight) || undefined,
         length_cm: +pick(r, COLS.length) || null, width_cm: +pick(r, COLS.width) || null, height_cm: +pick(r, COLS.height) || null,
         customer_phone: pick(r, COLS.phone), note: pick(r, COLS.note),
+        customer_code: pick(r, COLS.customer).toUpperCase() || undefined,
+        shipment_code: pick(r, COLS.shipment).toUpperCase() || undefined,
+        shelf: pick(r, COLS.shelf).toUpperCase() || undefined,
       })).filter((r) => r.track_code);
       if (!parsed.length) return toast("Трак кодын багана олдсонгүй. Толгой мөрөнд «Трак код» гэж бичнэ үү.", "err");
       setRows(parsed);

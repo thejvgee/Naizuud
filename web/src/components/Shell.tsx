@@ -1,10 +1,10 @@
 "use client";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import {
-  BarChart3, Bell, Boxes, Building2, ClipboardList, CreditCard, FileClock, LayoutDashboard, LogOut, Menu,
-  Moon, Route as RouteIcon, ScanBarcode, Settings, ShoppingCart, Sun, UserCog, Users, X,
+  BarChart3, Bell, Boxes, Building2, ClipboardList, CreditCard, FileClock, Handshake, LayoutDashboard, LogOut, Menu,
+  MessageSquareWarning, Moon, Route as RouteIcon, ScanBarcode, Settings, ShoppingCart, Sun, Truck, UserCog, Users, Warehouse, X,
 } from "lucide-react";
 import { cn } from "./ui";
 import { LookupProvider, ToastProvider } from "@/lib/hooks";
@@ -15,6 +15,9 @@ const NAV: { href: string; label: string; icon: typeof Boxes; group?: string; ad
   { href: "/admin", label: "Хянах самбар", icon: LayoutDashboard },
   { href: "/admin/parcels", label: "Ачаа", icon: Boxes, group: "Үйл ажиллагаа" },
   { href: "/admin/receive", label: "Скан / хүлээн авах", icon: ScanBarcode },
+  { href: "/admin/shipments", label: "Ачилт", icon: Warehouse },
+  { href: "/admin/deliveries", label: "Хүргэлт", icon: Truck },
+  { href: "/admin/claims", label: "Гомдол", icon: MessageSquareWarning },
   { href: "/admin/orders", label: "Захиалга", icon: ShoppingCart , admin: true },
   { href: "/admin/payments", label: "Төлбөр", icon: CreditCard },
   { href: "/admin/customers", label: "Харилцагч", icon: Users },
@@ -22,10 +25,18 @@ const NAV: { href: string; label: string; icon: typeof Boxes; group?: string; ad
   { href: "/admin/routes", label: "Чиглэл", icon: RouteIcon, group: "Тохиргоо" , admin: true },
   { href: "/admin/branches", label: "Салбар", icon: Building2 , admin: true },
   { href: "/admin/staff", label: "Ажилтан", icon: UserCog , admin: true },
+  { href: "/admin/partners", label: "Түнш (API)", icon: Handshake , admin: true },
   { href: "/admin/settings", label: "Ерөнхий тохиргоо", icon: Settings , admin: true },
   { href: "/admin/reports", label: "Тайлан", icon: BarChart3, group: "Хяналт" , admin: true },
   { href: "/admin/audit", label: "Үйлдлийн лог", icon: FileClock , admin: true },
 ];
+
+const RoleCtx = createContext<string>("admin");
+/** Нэвтэрсэн ажилтны эрх: "admin" | "branch_staff" */
+export const useAuthRole = () => useContext(RoleCtx);
+const BranchCtx = createContext<string | null>(null);
+/** Нэвтэрсэн ажилтны салбар */
+export const useAuthBranch = () => useContext(BranchCtx);
 
 export function Shell({ children }: { children: ReactNode }) {
   const path = usePathname();
@@ -34,11 +45,12 @@ export function Shell({ children }: { children: ReactNode }) {
   const [dark, setDark] = useState(false);
   const [ready, setReady] = useState(false);
   const [role, setRole] = useState<string>("admin");
+  const [branch, setBranch] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isMock && !token.get()) { router.replace("/admin/login"); return; }
     api.me()
-      .then((p) => { setRole(p.role); setReady(true); })
+      .then((p) => { setRole(p.role); setBranch(p.branch_id); setReady(true); })
       .catch(() => { token.clear(); router.replace("/admin/login"); });
     setDark(document.documentElement.classList.contains("dark"));
   }, [router]);
@@ -87,6 +99,7 @@ export function Shell({ children }: { children: ReactNode }) {
   if (!ready) return null;
 
   return (
+    <RoleCtx.Provider value={role}><BranchCtx.Provider value={branch}>
     <ToastProvider>
       <LookupProvider>
         <div className="min-h-screen lg:pl-64">
@@ -115,5 +128,6 @@ export function Shell({ children }: { children: ReactNode }) {
         </div>
       </LookupProvider>
     </ToastProvider>
+    </BranchCtx.Provider></RoleCtx.Provider>
   );
 }

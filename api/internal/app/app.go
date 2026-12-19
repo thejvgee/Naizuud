@@ -160,6 +160,7 @@ func (a *App) Handler() http.Handler {
 	mux.HandleFunc("GET /public/routes", a.wrap(a.publicRoutes))
 	mux.HandleFunc("GET /public/branches", a.wrap(a.publicBranches))
 	mux.HandleFunc("GET /public/company", a.wrap(a.publicCompany))
+	mux.HandleFunc("GET /public/ops", a.wrap(a.publicOps))
 
 	// Харилцагч (нэвтэрсэн)
 	mux.HandleFunc("GET /my/routes", any(a.myRoutes))

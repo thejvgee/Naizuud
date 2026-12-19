@@ -37,9 +37,22 @@ Web админ (`web/src/lib/api.ts`) болон React Native апп энэ гэ
 | POST | `/admin/payments/qpay-invoice` | `{customer_id, parcel_ids}` → `{invoice_id, qr_text, amount}` |
 | GET/POST | `/admin/notifications` | Бөөн push: `target` = all/branch/route/customer |
 | GET | `/admin/audit` | Бичих бүх үйлдэл `audit_logs`-д автоматаар (middleware) |
-| GET/PUT | `/admin/settings` | `Settings` |
+| GET/PUT | `/admin/settings` | `Settings` (+ `ops`: хадгалалт, хүргэлт, урамшуулал) |
+| GET/POST | `/admin/shipments`, GET/PUT `/admin/shipments/{id}` | Ачилт. `status_id` солиход доторх олгогдоогүй бүх ачаанд хэрэгжиж, push очно |
+| POST | `/admin/shipments/{id}/parcels` | `{codes[], remove}` → `{updated, missing[]}` |
+| POST/DELETE | `/admin/shipments/{id}/bills[/{bill}]` | Түншийн нэхэмжлэл (кг, дүн, валют, ханш) |
+| GET | `/admin/reports/shipments` | Ачилт бүрийн орлого, зардал, кг зөрүү |
+| GET | `/admin/shelf-suggest?customer_id&branch_id` | Тухайн харилцагчийн ачаа байгаа тавиур |
+| GET/POST/DELETE | `/admin/parcels/{id}/photos[/{photo}]` | Зураг (JPEG/PNG/WebP, ≤2MB, ≤10) → гарын үсэгтэй 6 цагийн URL |
+| POST | `/admin/pickup/resolve` | `{token}` харилцагчийн олгох QR → `Profile` |
+| GET/POST | `/admin/customers/{id}/wallet` | Түрийвч, `{amount, reason, note}` залруулга (админ) |
+| POST | `/admin/payments/wallet` | `{customer_id, parcel_ids}` түрийвчээс төлөх |
+| POST | `/admin/payments/{id}/ebarimt` | И-баримт дахин илгээх |
+| GET, PATCH `/{id}` | `/admin/deliveries` | `{status, driver, fee_paid}`. `delivered` → ачаа олгосон төлөвт |
+| GET, PATCH `/{id}` | `/admin/claims` | `{status, resolution, compensation}`. `resolved` + нөхөн төлбөр → түрийвчинд нэг удаа |
+| GET/POST, PUT `/{id}` | `/admin/partners` | Түнш, API түлхүүрийг зөвхөн нэг удаа буцаана (`rotate:true` → шинэ) |
 
-## Харилцагчийн апп (`role` = `customer`) — дараагийн шат
+## Харилцагч (`role` = `customer`) — вэб ба апп
 | Method | Path | Тайлбар |
 |---|---|---|
 | GET | `/routes` | Идэвхтэй чиглэл, агуулахын хаяг (`{code}` солигдсон) |
@@ -51,6 +64,22 @@ Web админ (`web/src/lib/api.ts`) болон React Native апп энэ гэ
 | POST | `/my/pay` | `{parcel_ids}` эсвэл `{order_id}` → QPay нэхэмжлэл (QR, bank deeplink) |
 | POST | `/my/push-token` | Expo push token |
 | PUT | `/my/profile` | нэр, салбар |
+| GET | `/my/payments` | Төлбөрийн түүх, И-баримт |
+| GET | `/my/wallet`, POST `/my/pay-wallet` | Түрийвч; `{parcel_ids}` түрийвчээс төлөх |
+| GET | `/my/parcels/{id}/photos` | Ачааны зураг |
+| GET | `/my/pickup-token` | Олгох QR (15 минут) |
+| GET/POST | `/my/deliveries`, POST `/my/deliveries/{id}/cancel` | УБ дотор хүргэлт |
+| GET/POST | `/my/claims` | Гомдол |
+| GET | `/public/ops` | Хадгалалт, хүргэлт, урамшууллын нөхцөл |
+
+Нэвтрэхэд `POST /auth/verify {phone, code, ref}` — `ref` нь урьсан хүний NZ код (зөвхөн шинэ харилцагч).
+
+## Түншийн API (`X-Api-Key: nzk_…`)
+| Method | Path | Тайлбар |
+|---|---|---|
+| POST | `/partner/v1/parcels` | `{rows:[{track_code, customer_code, weight_kg, length_cm, width_cm, height_cm, shipment_code, status: received\|shipped}]}` |
+| POST | `/partner/v1/parcels/{code}/photo` | Зургийн binary (`Content-Type: image/jpeg`) |
+| GET | `/partner/v1/parcels?since=RFC3339` | Өөрийн чиглэлийн сүүлд өөрчлөгдсөн ачаа |
 
 ## Webhook
 | POST | `/qpay/callback?payment_id=` | QPay-аас; `payment/check`-ээр баталгаажуулж, `payments.status=paid`, ачаа/захиалгыг төлсөн болгоно |

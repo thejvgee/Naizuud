@@ -23,6 +23,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const after = useRef<(() => void) | undefined>(undefined);
 
   useEffect(() => {
+    // ?ref=NZ1001 урилгын холбоос: бүртгүүлэх хүртэл хадгална
+    const ref = new URLSearchParams(location.search).get("ref");
+    if (ref && /^NZ\d{3,}$/i.test(ref)) try { localStorage.setItem("nz_ref", ref.toUpperCase()); } catch {}
     if (!siteToken.get()) { setReady(true); return; }
     siteApi.me().then(setMe).catch(() => siteToken.clear()).finally(() => setReady(true));
   }, []);
@@ -66,7 +69,10 @@ function LoginDialog({ open, onClose, onDone }: { open: boolean; onClose: () => 
   const verify = async () => {
     setErr(""); setBusy(true);
     try {
-      const r = await siteApi.verifyOtp(phone, code);
+      let ref: string | undefined;
+      try { ref = localStorage.getItem("nz_ref") ?? undefined; } catch {}
+      const r = await siteApi.verifyOtp(phone, code, ref);
+      try { localStorage.removeItem("nz_ref"); } catch {}
       siteToken.set(r.token);
       setStep("phone");
       onDone(r.profile);

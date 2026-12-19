@@ -31,7 +31,7 @@ export const ORDER_STATUS_LABEL: Record<string, string> = {
   cancelled: "Цуцалсан",
 };
 
-export const PAYMENT_METHOD_LABEL: Record<string, string> = { qpay: "QPay", cash: "Бэлэн", transfer: "Шилжүүлэг" };
+export const PAYMENT_METHOD_LABEL: Record<string, string> = { qpay: "QPay", cash: "Бэлэн", transfer: "Шилжүүлэг", wallet: "Түрийвч" };
 export const PAYMENT_STATUS_LABEL: Record<string, string> = {
   pending: "Хүлээгдэж буй",
   paid: "Төлөгдсөн",
