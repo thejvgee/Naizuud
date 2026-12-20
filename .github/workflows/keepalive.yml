@@ -1,0 +1,20 @@
+name: API keep-alive
+# Нөөц сэрүүлэг: үндсэн нь Cloudflare Worker-ийн 10 минутын cron (wrangler.jsonc).
+# Render үнэгүй багц 15 минут хүсэлтгүй бол унтдаг. GitHub-ийн cron заримдаа хоцордог тул зөвхөн нэмэлт хамгаалалт.
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+permissions: {}
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Ping /health/db
+        run: |
+          for i in 1 2 3; do
+            if curl -fsS -m 90 -A naizuud-keepalive https://naizuud-api.onrender.com/health/db; then exit 0; fi
+            sleep 15
+          done
+          echo "::error::API хариу өгөхгүй байна"; exit 1
