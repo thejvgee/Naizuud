@@ -13,6 +13,7 @@
   "triggers": { "crons": ["*/10 * * * *"] },
   // API_URL: Go API-ийн хаяг (10 минутын сэрүүлэг). Энд "vars": { "API_URL": "https://..." } гэж бичих,
   // эсвэл Cloudflare → Worker → Settings → Variables-д тавина (keep_vars тул deploy бүрт устахгүй).
+  "vars": { "API_URL": "https://naizuud-api.onrender.com" },
   "keep_vars": true,
   "observability": { "enabled": true }
 }

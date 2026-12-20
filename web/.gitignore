@@ -41,3 +41,6 @@ yarn-error.log*
 next-env.d.ts
 /public/ocr
 /public/app-config.json
+
+# Production build (Cloudflare) — API хаяг нууц биш
+!.env.production
