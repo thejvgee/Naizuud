@@ -8,7 +8,9 @@
     "directory": "./web/out",
     "binding": "ASSETS",
     "html_handling": "auto-trailing-slash",
-    "not_found_handling": "404-page"
+    "not_found_handling": "404-page",
+    // Хаалттай замуудыг (route group) worker засаж өгнө — бусад файл шууд статикаар.
+    "run_worker_first": ["/_next/static/chunks/app/*"]
   },
   "triggers": { "crons": ["*/10 * * * *"] },
   // API_URL: Go API-ийн хаяг (10 минутын сэрүүлэг). Энд "vars": { "API_URL": "https://..." } гэж бичих,

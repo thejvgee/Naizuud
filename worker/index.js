@@ -4,6 +4,13 @@
 //    өгөгдлийн сантай холбогдож буйг шалгана. Алдаа гарвал ALERT_WEBHOOK_URL руу мэдэгдэнэ.
 export default {
   async fetch(request, env) {
+    // Next.js-ийн route group хавтас "(site)", "(panel)" нэртэй. Зарим хөтөч/прокси хаалтыг %28 %29 болгож илгээхэд
+    // статик файлын сервер 307-оор буцааж, хөтөч давталтад орно. Замыг задлаад шууд файлыг нь өгнө.
+    const url = new URL(request.url);
+    if (/%2[89]/i.test(url.pathname)) {
+      url.pathname = url.pathname.replace(/%28/gi, "(").replace(/%29/gi, ")");
+      return env.ASSETS.fetch(new Request(url.toString(), request));
+    }
     return env.ASSETS.fetch(request);
   },
 
