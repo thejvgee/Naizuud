@@ -274,7 +274,8 @@ func (a *App) saveProfile(w http.ResponseWriter, r *http.Request) error {
 		BranchID    *string  `json:"branch_id"`
 		Active      bool     `json:"active"`
 		Username    *string  `json:"username"`
-		Password    string   `json:"password"`     // ажилтны түр нууц үг (нэвтэрмэгц солино)
+		Password    string   `json:"password"`     // ажилтны нууц үг
+		MustChange  bool     `json:"must_change"`  // анх нэвтрэхэд өөрөөр нь солиулах эсэх (заавал биш)
 		DiscountPct *float64 `json:"discount_pct"` // VIP хөнгөлөлт % (зөвхөн админ)
 		ResetTOTP   bool     `json:"reset_totp"`
 	}
@@ -374,22 +375,22 @@ func (a *App) saveProfile(w http.ResponseWriter, r *http.Request) error {
 		if p.ID == "" {
 			rows, _ = tx.Query(r.Context(), `insert into profiles (phone, name, role, branch_id, active, customer_code, username, password_hash, must_change_password, discount_pct)
 				values ($1, $2, $3::user_role, $4, $5, case when $3 = 'customer' then 'NZ' || nextval('customer_code_seq') end,
-					$6::text, $7::text, $7::text is not null, coalesce($8::numeric, 0))
-				returning `+profileCols, phone, p.Name, p.Role, p.BranchID, p.Active, username, hash, in.DiscountPct)
+					$6::text, $7::text, $7::text is not null and $9::boolean, coalesce($8::numeric, 0))
+				returning `+profileCols, phone, p.Name, p.Role, p.BranchID, p.Active, username, hash, in.DiscountPct, in.MustChange)
 		} else {
 			action = "profile.update"
 			rows, _ = tx.Query(r.Context(), `update profiles set phone=$2, name=$3, role=$4::user_role, branch_id=$5, active=$6,
 				customer_code = coalesce(customer_code, case when $4 = 'customer' then 'NZ' || nextval('customer_code_seq') end),
 				username = coalesce($7::text, username),
 				password_hash = coalesce($8::text, password_hash),
-				must_change_password = case when $8::text is not null then true else must_change_password end,
+				must_change_password = case when $8::text is not null then $11::boolean else must_change_password end,
 				failed_logins = case when $8::text is not null then 0 else failed_logins end,
 				locked_until = case when $8::text is not null then null else locked_until end,
 				discount_pct = coalesce($9::numeric, discount_pct),
 				totp_enabled = case when $10::boolean then false else totp_enabled end,
 				totp_secret = case when $10::boolean then null else totp_secret end
 				where id=$1 returning `+profileCols,
-				p.ID, phone, p.Name, p.Role, p.BranchID, p.Active, username, hash, in.DiscountPct, in.ResetTOTP)
+				p.ID, phone, p.Name, p.Role, p.BranchID, p.Active, username, hash, in.DiscountPct, in.ResetTOTP, in.MustChange)
 		}
 		var err error
 		if out, err = pgx.CollectOneRow(rows, pgx.RowToStructByPos[Profile]); err != nil {

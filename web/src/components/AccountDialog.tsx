@@ -5,7 +5,7 @@ import { ShieldCheck } from "lucide-react";
 import { api, token } from "@/lib/api";
 import { useToast } from "@/lib/hooks";
 import type { Profile } from "@/lib/types";
-import { Badge, Button, Dialog, Field, Input } from "./ui";
+import { Badge, Button, Dialog, Field, Input, PasswordInput } from "./ui";
 
 /** Ажилтны өөрийн бүртгэл: нууц үг солих, 2FA (Google Authenticator) */
 export function AccountDialog({ onClose }: { onClose: () => void }) {
@@ -55,12 +55,13 @@ export function AccountDialog({ onClose }: { onClose: () => void }) {
           <section className="grid content-start gap-3">
             <h3 className="font-bold">Нууц үг солих</h3>
             <p className="text-sm text-mut">Нэвтрэх нэр: <b className="text-ink">{me.username}</b></p>
-            <Field label="Одоогийн нууц үг"><Input type="password" autoComplete="current-password" value={oldPw} onChange={(e) => setOldPw(e.target.value)} /></Field>
-            <Field label="Шинэ нууц үг" hint="Дор хаяж 10 тэмдэгт, үсэг ба тоо орсон">
-              <Input type="password" autoComplete="new-password" value={pw1} onChange={(e) => setPw1(e.target.value)} />
+            <Field label="Одоогийн нууц үг"><PasswordInput autoComplete="current-password" value={oldPw} onChange={(e) => setOldPw(e.target.value)} /></Field>
+            <Field label="Шинэ нууц үг" hint="Дор хаяж 4 тэмдэгт">
+              <PasswordInput autoComplete="new-password" value={pw1} onChange={(e) => setPw1(e.target.value)} />
             </Field>
-            <Field label="Шинэ нууц үг (дахин)"><Input type="password" autoComplete="new-password" value={pw2} onChange={(e) => setPw2(e.target.value)} /></Field>
-            <Button onClick={changePw} disabled={busy || !oldPw || !pw1}>Солих</Button>
+            <Field label="Шинэ нууц үг (дахин)"><PasswordInput autoComplete="new-password" value={pw2} onChange={(e) => setPw2(e.target.value)} /></Field>
+            {pw2 && pw1 !== pw2 && <span className="-mt-1 text-xs text-red-600">Хоёр нууц үг таарахгүй байна</span>}
+            <Button onClick={changePw} loading={busy} disabled={!oldPw || !pw1 || pw1 !== pw2}>Солих</Button>
           </section>
           <section className="grid content-start gap-3">
             <h3 className="flex items-center gap-2 font-bold"><ShieldCheck size={18} className="text-brand" />Хоёр шатлалт баталгаажуулалт</h3>
@@ -68,7 +69,7 @@ export function AccountDialog({ onClose }: { onClose: () => void }) {
               <>
                 <Badge tone="green" className="w-fit">Асаалттай</Badge>
                 <p className="text-sm text-mut">Нэвтрэх бүрт утасны аппын 6 оронтой код асууна.</p>
-                <Field label="Унтраахын тулд нууц үгээ оруулна уу"><Input type="password" value={offPw} onChange={(e) => setOffPw(e.target.value)} /></Field>
+                <Field label="Унтраахын тулд нууц үгээ оруулна уу"><PasswordInput autoComplete="current-password" value={offPw} onChange={(e) => setOffPw(e.target.value)} /></Field>
                 <Button variant="outline" onClick={disableTotp} disabled={busy || !offPw}>2FA унтраах</Button>
               </>
             ) : setup ? (

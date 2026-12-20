@@ -1,9 +1,10 @@
 "use client";
+import { useState } from "react";
 import { api } from "@/lib/api";
 import { useLookup, useToast } from "@/lib/hooks";
 import type { Profile } from "@/lib/types";
 import { ROLE_LABEL } from "@/lib/format";
-import { Button, Dialog, Field, Input, Select, Switch } from "./ui";
+import { Button, Dialog, Field, Input, PasswordInput, Select, Switch } from "./ui";
 import { WalletPanel } from "./OpsPanels";
 import { useAuthRole } from "./Shell";
 
@@ -13,15 +14,18 @@ export function ProfileDialog({ value, onChange, onClose, onSaved, staff }: {
   const lk = useLookup();
   const toast = useToast();
   const role = useAuthRole();
+  const [busy, setBusy] = useState(false);
   if (!value) return null;
   const p = value;
   const save = async () => {
+    setBusy(true);
     try { await api.saveProfile(p); toast("Хадгаллаа"); lk.refresh(); onSaved(); onClose(); }
     catch (e) { toast((e as Error).message, "err"); }
+    finally { setBusy(false); }
   };
   return (
     <Dialog open onClose={onClose} title={p.id ? p.name || p.phone : staff ? "Шинэ ажилтан" : "Шинэ харилцагч"}
-      footer={<><Button variant="outline" onClick={onClose}>Болих</Button><Button onClick={save}>Хадгалах</Button></>}>
+      footer={<><Button variant="outline" onClick={onClose}>Болих</Button><Button onClick={save} loading={busy}>Хадгалах</Button></>}>
       <div className="grid gap-3">
         <div className="grid grid-cols-2 gap-3">
           <Field label={staff ? "Утас (заавал биш)" : "Утас"}><Input value={p.phone} inputMode="tel" onChange={(e) => onChange({ ...p, phone: e.target.value })} /></Field>
@@ -32,10 +36,14 @@ export function ProfileDialog({ value, onChange, onClose, onSaved, staff }: {
             <Field label="Нэвтрэх нэр" hint="Латин жижиг үсэг, тоо, . _ -">
               <Input value={p.username ?? ""} autoCapitalize="none" onChange={(e) => onChange({ ...p, username: e.target.value.toLowerCase() })} />
             </Field>
-            <Field label={p.id ? "Нууц үг шинэчлэх (заавал биш)" : "Түр нууц үг"} hint="Анх нэвтрэхдээ өөрөө солино. 10+ тэмдэгт, үсэг ба тоо.">
-              <Input type="text" autoComplete="off" value={p.password ?? ""} onChange={(e) => onChange({ ...p, password: e.target.value || undefined })} />
+            <Field label={p.id ? "Шинэ нууц үг (заавал биш)" : "Нууц үг"} hint={p.id ? "Хоосон орхивол хуучнаараа үлдэнэ." : "Дор хаяж 4 тэмдэгт. ✨ — санамсаргүй үүсгэх."}>
+              <PasswordInput generate autoComplete="new-password" value={p.password ?? ""}
+                onValue={(v) => onChange({ ...p, password: v })} onChange={(e) => onChange({ ...p, password: e.target.value || undefined })} />
             </Field>
           </div>
+        )}
+        {staff && p.password && (
+          <Switch checked={!!p.must_change} onChange={(v) => onChange({ ...p, must_change: v })} label="Анх нэвтрэхэд өөрөөр нь солиулах" />
         )}
         {staff && p.id && p.totp_enabled && role === "admin" && (
           <Switch checked={!!p.reset_totp} onChange={(v) => onChange({ ...p, reset_totp: v })} label="2FA-г цэвэрлэх (утсаа гээсэн бол)" />

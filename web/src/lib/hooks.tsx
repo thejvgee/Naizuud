@@ -68,13 +68,17 @@ const ToastCtx = createContext<ToastFn>(() => {});
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [t, setT] = useState<{ msg: string; tone: "ok" | "err"; k: number } | null>(null);
   const show = useCallback<ToastFn>((msg, tone = "ok") => setT({ msg, tone, k: Date.now() }), []);
-  useEffect(() => { if (!t) return; const h = setTimeout(() => setT(null), 2800); return () => clearTimeout(h); }, [t]);
+  useEffect(() => { if (!t) return; const h = setTimeout(() => setT(null), t.tone === "err" ? 5000 : 2800); return () => clearTimeout(h); }, [t]);
   return (
     <ToastCtx.Provider value={show}>
       {children}
       {t && (
-        <div key={t.k} role="status" className={`fixed bottom-5 left-1/2 z-[60] -translate-x-1/2 rounded-lg px-4 py-2.5 text-sm font-semibold text-white shadow-lg ${t.tone === "err" ? "bg-red-600" : "bg-ink-strong"}`}>
-          {t.msg}
+        <div className="pointer-events-none fixed inset-x-0 bottom-5 z-[60] flex justify-center px-4">
+          <div key={t.k} role={t.tone === "err" ? "alert" : "status"} onClick={() => setT(null)}
+            className={`nz-up pointer-events-auto flex max-w-md cursor-pointer items-center gap-2.5 rounded-xl px-4 py-3 text-sm font-semibold text-white shadow-2xl ${t.tone === "err" ? "bg-red-600" : "bg-ink-strong"}`}>
+            <span className={`grid h-5 w-5 shrink-0 place-items-center rounded-full text-[11px] ${t.tone === "err" ? "bg-white/20" : "bg-emerald-500"}`}>{t.tone === "err" ? "!" : "✓"}</span>
+            {t.msg}
+          </div>
         </div>
       )}
     </ToastCtx.Provider>

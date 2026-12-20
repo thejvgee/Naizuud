@@ -17,7 +17,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode"
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/jackc/pgx/v5"
@@ -42,26 +41,13 @@ func hashPassword(pw string) (string, error) {
 	return string(b), err
 }
 
-// checkPasswordPolicy: дор хаяж 10 тэмдэгт, үсэг ба тоо агуулсан, нэвтрэх нэр/admin биш.
-func checkPasswordPolicy(pw, username string) error {
-	if len([]rune(pw)) < 10 {
-		return errf(http.StatusBadRequest, "Нууц үг дор хаяж 10 тэмдэгт байна")
+// checkPasswordPolicy: хэрэглэгчийн хүсэлтээр энгийн — 4-өөс доошгүй тэмдэгт, хоосон зай биш.
+func checkPasswordPolicy(pw, _ string) error {
+	if strings.TrimSpace(pw) == "" || len([]rune(pw)) < 4 {
+		return errf(http.StatusBadRequest, "Нууц үг дор хаяж 4 тэмдэгт байна")
 	}
-	var letter, digit bool
-	for _, c := range pw {
-		switch {
-		case unicode.IsLetter(c):
-			letter = true
-		case unicode.IsDigit(c):
-			digit = true
-		}
-	}
-	if !letter || !digit {
-		return errf(http.StatusBadRequest, "Нууц үгэнд үсэг болон тоо хоёулаа орно")
-	}
-	low := strings.ToLower(pw)
-	if strings.Contains(low, "admin") || (username != "" && strings.Contains(low, strings.ToLower(username))) || strings.Contains(low, "naizuud") {
-		return errf(http.StatusBadRequest, "Нууц үгэнд нэвтрэх нэр, admin, naizuud зэрэг амархан таах үг бүү оруулаарай")
+	if len(pw) > 72 { // bcrypt-ийн хязгаар
+		return errf(http.StatusBadRequest, "Нууц үг хэт урт байна (72 тэмдэгтээс бага)")
 	}
 	return nil
 }

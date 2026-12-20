@@ -54,8 +54,9 @@ export interface Profile {
   must_change_password?: boolean;
   has_password?: boolean;
   messenger_linked?: boolean;
-  /** Зөвхөн хадгалах үед: түр нууц үг, 2FA цэвэрлэх */
+  /** Зөвхөн хадгалах үед: нууц үг, анх нэвтрэхэд солиулах эсэх, 2FA цэвэрлэх */
   password?: string;
+  must_change?: boolean;
   reset_totp?: boolean;
 }
 

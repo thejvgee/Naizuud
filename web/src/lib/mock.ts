@@ -175,11 +175,9 @@ function findOrCreateCustomer(phone: string): Profile {
 }
 
 const MOCK_2FA = "Туршилтын горимд 2FA ажиллахгүй. Go API-тай ажиллуулна уу.";
-function mockPolicy(pw: string, username: string) {
-  if (pw.length < 10) throw new Error("Нууц үг дор хаяж 10 тэмдэгт байна");
-  if (!/[A-Za-zА-Яа-яӨөҮүЁё]/.test(pw) || !/[0-9]/.test(pw)) throw new Error("Нууц үгэнд үсэг, тоо хоёулаа орно");
-  const l = pw.toLowerCase();
-  if (l.includes("admin") || l.includes("naizuud") || (username && l.includes(username.toLowerCase()))) throw new Error("Нууц үгэнд нэвтрэх нэр, «admin», «naizuud» орж болохгүй");
+function mockPolicy(pw: string, _username: string) {
+  void _username;
+  if (pw.trim().length < 4) throw new Error("Нууц үг дор хаяж 4 тэмдэгт байна");
 }
 export const mockApi: Api = {
   async staffLogin(username, password) {
@@ -398,10 +396,10 @@ export const mockApi: Api = {
     const username = p.username?.trim().toLowerCase() || null;
     if (isStaff && !username) throw new Error("Ажилтны нэвтрэх нэр оруулна уу");
     if (username && d.profiles.some((x) => x.username === username && x.id !== p.id)) throw new Error("Энэ нэвтрэх нэр бүртгэлтэй байна");
-    if (isStaff && !p.id && !p.password) throw new Error("Түр нууц үг оруулна уу");
+    if (isStaff && !p.id && !p.password) throw new Error("Нууц үг оруулна уу");
     if (p.password) mockPolicy(p.password, username ?? "");
-    const { password, reset_totp: _r, ...rest } = p;
-    void _r;
+    const { password, reset_totp: _r, must_change: _m, ...rest } = p;
+    void _r; void _m;
     const prof: Profile = { ...rest, phone, username, id: p.id || uid(), created_at: p.created_at || now() };
     if (password) d.passwords = { ...(d.passwords ?? {}), [prof.id]: password };
     if (prof.role === "customer" && !prof.customer_code) prof.customer_code = "NZ" + d.seq++;

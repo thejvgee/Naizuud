@@ -8,9 +8,10 @@ import {
   UserCircle, UserCog, Users, Wallet, Warehouse, X,
 } from "lucide-react";
 import { AccountDialog } from "./AccountDialog";
-import { cn } from "./ui";
+import { cn, Spinner } from "./ui";
 import { LookupProvider, ToastProvider } from "@/lib/hooks";
 import { api, isMock, token } from "@/lib/api";
+import { ROLE_LABEL } from "@/lib/format";
 import { resetMock } from "@/lib/mock";
 
 const NAV: { href: string; label: string; icon: typeof Boxes; group?: string; admin?: boolean }[] = [
@@ -53,11 +54,12 @@ export function Shell({ children }: { children: ReactNode }) {
   const [role, setRole] = useState<string>("admin");
   const [branch, setBranch] = useState<string | null>(null);
   const [account, setAccount] = useState(false);
+  const [me, setMe] = useState<{ name: string; username?: string | null } | null>(null);
 
   useEffect(() => {
     if (!isMock && !token.get()) { router.replace("/admin/login"); return; }
     api.me()
-      .then((p) => { setRole(p.role); setBranch(p.branch_id); setReady(true); })
+      .then((p) => { setRole(p.role); setBranch(p.branch_id); setMe({ name: p.name, username: p.username }); setReady(true); })
       .catch(() => { token.clear(); router.replace("/admin/login"); });
     setDark(document.documentElement.classList.contains("dark"));
   }, [router]);
@@ -88,30 +90,41 @@ export function Shell({ children }: { children: ReactNode }) {
   };
 
   const active = (href: string) => (href === "/admin" ? path === "/admin" : path.startsWith(href));
+  const current = [...NAV].reverse().find((n) => active(n.href));
+  const logout = () => { token.clear(); router.replace("/admin/login"); };
+  const initials = (me?.name || me?.username || "?").trim().slice(0, 1).toUpperCase();
 
   const nav = (
     <nav className="flex h-full flex-col gap-0.5 overflow-y-auto px-3 pb-4">
       {NAV.filter((n) => role === "admin" || !n.admin).map((n) => (
         <div key={n.href}>
-          {n.group && <div className="mt-4 mb-1 px-3 text-xs font-semibold text-blue-200/70">{n.group}</div>}
-          <Link href={n.href}
-            className={cn("flex h-10 items-center gap-3 rounded-lg px-3 text-sm font-medium text-blue-50/90 hover:bg-white/10",
-              active(n.href) && "bg-white/15 text-white")}>
-            <n.icon size={18} className={active(n.href) ? "text-accent" : ""} />
+          {n.group && <div className="mt-5 mb-1.5 px-3 text-[11px] font-bold tracking-wider text-blue-200/50 uppercase">{n.group}</div>}
+          <Link href={n.href} aria-current={active(n.href) ? "page" : undefined}
+            className={cn("group relative flex h-10 items-center gap-3 rounded-xl px-3 text-sm font-medium text-blue-50/80 transition-colors hover:bg-white/[0.07] hover:text-white",
+              active(n.href) && "bg-white/[0.12] text-white shadow-inner")}>
+            {active(n.href) && <span className="absolute top-2 bottom-2 left-0 w-1 rounded-r-full bg-accent" />}
+            <n.icon size={18} className={cn("shrink-0 transition-colors", active(n.href) ? "text-accent" : "text-blue-200/70 group-hover:text-white")} />
             {n.label}
           </Link>
         </div>
       ))}
-      <div className="mt-auto pt-4">
-        <button onClick={toggleTheme} className="flex h-10 w-full items-center gap-3 rounded-lg px-3 text-sm text-blue-50/90 hover:bg-white/10">
-          {dark ? <Sun size={18} /> : <Moon size={18} />}{dark ? "Цайвар горим" : "Бараан горим"}
+      <div className="mt-auto grid gap-0.5 border-t border-white/10 pt-3">
+        <button onClick={() => setAccount(true)} className="flex items-center gap-3 rounded-xl px-2.5 py-2 text-left hover:bg-white/[0.07]">
+          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-gradient-to-br from-accent to-orange-400 text-sm font-extrabold text-white">{initials}</span>
+          <span className="min-w-0 leading-tight">
+            <b className="block truncate text-sm text-white">{me?.name || me?.username || "Миний бүртгэл"}</b>
+            <span className="text-xs text-blue-200/70">{ROLE_LABEL[role as keyof typeof ROLE_LABEL] ?? role}</span>
+          </span>
+          <UserCircle size={16} className="ml-auto text-blue-200/60" />
         </button>
-        <button onClick={() => setAccount(true)} className="flex h-10 w-full items-center gap-3 rounded-lg px-3 text-sm text-blue-50/90 hover:bg-white/10">
-          <UserCircle size={18} />Миний бүртгэл
-        </button>
-        <button onClick={() => { token.clear(); router.replace("/admin/login"); }} className="flex h-10 w-full items-center gap-3 rounded-lg px-3 text-sm text-blue-50/90 hover:bg-white/10">
-          <LogOut size={18} />Гарах
-        </button>
+        <div className="flex gap-1">
+          <button onClick={toggleTheme} title={dark ? "Цайвар горим" : "Бараан горим"} className="flex h-9 flex-1 items-center justify-center gap-2 rounded-xl text-xs text-blue-50/80 hover:bg-white/[0.07]">
+            {dark ? <Sun size={16} /> : <Moon size={16} />}{dark ? "Цайвар" : "Бараан"}
+          </button>
+          <button onClick={logout} className="flex h-9 flex-1 items-center justify-center gap-2 rounded-xl text-xs text-blue-50/80 hover:bg-red-500/20 hover:text-white">
+            <LogOut size={16} />Гарах
+          </button>
+        </div>
       </div>
     </nav>
   );
@@ -123,26 +136,31 @@ export function Shell({ children }: { children: ReactNode }) {
     </Link>
   );
 
-  if (!ready) return null;
+  if (!ready) return (
+    <div className="grid min-h-screen place-items-center">
+      <div className="grid justify-items-center gap-3 text-sm text-mut"><Spinner size={28} />Ачааллаж байна…</div>
+    </div>
+  );
 
   return (
     <RoleCtx.Provider value={role}><BranchCtx.Provider value={branch}>
     <ToastProvider>
       <LookupProvider>
         <div className="min-h-screen lg:pl-64">
-          <aside className="fixed inset-y-0 left-0 z-40 hidden w-64 flex-col bg-brand-900 lg:flex">{logo}{nav}</aside>
+          <aside className="fixed inset-y-0 left-0 z-40 hidden w-64 flex-col bg-gradient-to-b from-brand-900 to-[#051a3d] lg:flex">{logo}{nav}</aside>
           {open && (
             <div className="fixed inset-0 z-50 lg:hidden" onClick={() => setOpen(false)}>
               <div className="absolute inset-0 bg-black/40" />
-              <aside className="relative flex h-full w-72 flex-col bg-brand-900" onClick={(e) => e.stopPropagation()}>
+              <aside className="nz-up relative flex h-full w-72 flex-col bg-gradient-to-b from-brand-900 to-[#051a3d]" onClick={(e) => e.stopPropagation()}>
                 <button className="absolute top-5 right-3 p-2 text-white" onClick={() => setOpen(false)} aria-label="Хаах"><X /></button>
                 {logo}{nav}
               </aside>
             </div>
           )}
           <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-line bg-panel/90 px-4 backdrop-blur lg:hidden">
-            <button onClick={() => setOpen(true)} aria-label="Цэс" className="p-2"><Menu /></button>
-            <b>Найзууд Карго</b>
+            <button onClick={() => setOpen(true)} aria-label="Цэс" className="-ml-1 rounded-lg p-2 hover:bg-muted"><Menu /></button>
+            <b className="truncate">{current?.label ?? "Найзууд Карго"}</b>
+            <button onClick={toggleTheme} aria-label="Горим солих" className="ml-auto rounded-lg p-2 hover:bg-muted">{dark ? <Sun size={18} /> : <Moon size={18} />}</button>
           </header>
           {isMock && (
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-accent/30 bg-accent/10 px-4 py-2 text-xs md:px-8">
@@ -151,7 +169,8 @@ export function Shell({ children }: { children: ReactNode }) {
               <button className="font-semibold text-accent underline" onClick={() => { resetMock(); location.reload(); }}>Жишээг шинэчлэх</button>
             </div>
           )}
-          <main className="mx-auto max-w-[1400px] p-4 md:p-8">{children}</main>
+          <title>{`${current?.label ?? "Удирдлага"} · Найзууд Карго`}</title>
+          <main key={path} className="nz-fade mx-auto max-w-[1400px] p-4 md:p-8">{children}</main>
           {account && <AccountDialog onClose={() => setAccount(false)} />}
         </div>
       </LookupProvider>
