@@ -20,6 +20,7 @@ type App struct {
 	qpay    QPayClient
 	ebarimt Ebarimt
 	limiter *rateLimiter
+	fcm     *fcmClient
 }
 
 func New(ctx context.Context, cfg Config) (*App, error) {
@@ -50,6 +51,11 @@ func New(ctx context.Context, cfg Config) (*App, error) {
 		}
 	}
 	a := &App{cfg: cfg, db: db, sms: newSMS(cfg), push: newPush(cfg), qpay: newQPay(cfg), ebarimt: newEbarimt(cfg), limiter: newRateLimiter()}
+	if a.fcm, err = newFCM(cfg.FCMServiceAccount); err != nil {
+		slog.Error("FCM тохиргоо", "err", err)
+	} else if a.fcm != nil {
+		slog.Info("FCM push идэвхтэй", "project", a.fcm.projectID)
+	}
 	if err := a.bootstrap(ctx); err != nil {
 		return nil, err
 	}

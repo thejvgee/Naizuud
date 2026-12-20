@@ -4,7 +4,7 @@
 #   SITE_URL     = вэбийн хаяг (https://....workers.dev эсвэл өөрийн домэйн)
 # Бүс: Supabase төсөл eu-west-1 (Ирланд) тул API-г Frankfurt-д байрлуулна — SQL асуулга бүр хурдан.
 # PUBLIC_URL нь RENDER_EXTERNAL_URL-ээс, CORS_ORIGINS нь SITE_URL-ээс, Web Push түлхүүр DB-ээс автоматаар авна.
-# Нэмэлтээр (дараа нь Environment хэсэгт): BOOTSTRAP_ADMIN_PASSWORD, ALERT_WEBHOOK_URL, SMS_*, QPAY_*, EBARIMT_*, EXPO_ACCESS_TOKEN.
+# Нэмэлтээр (дараа нь Environment хэсэгт): BOOTSTRAP_ADMIN_PASSWORD, ALERT_WEBHOOK_URL, FCM_SERVICE_ACCOUNT (утасны push), SMS_*, QPAY_*, EBARIMT_*, EXPO_ACCESS_TOKEN.
 services:
   - type: web
     name: naizuud-api

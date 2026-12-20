@@ -273,6 +273,9 @@ func (a *App) myPushToken(w http.ResponseWriter, r *http.Request) error {
 	if in.Token == "" {
 		return errf(http.StatusBadRequest, "token хоосон")
 	}
+	if !contains([]string{"", "expo", "fcm", "web"}, in.Platform) {
+		return errf(http.StatusBadRequest, "platform буруу")
+	}
 	_, err := a.db.Exec(r.Context(), `insert into push_tokens (profile_id, token, platform) values ($1, $2, coalesce(nullif($3, ''), 'expo'))
 		on conflict do nothing`, actorOf(r).ID, in.Token, in.Platform)
 	if err != nil {

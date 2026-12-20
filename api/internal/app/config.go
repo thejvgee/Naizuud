@@ -17,9 +17,10 @@ type Config struct {
 	AlertWebhook      string   // серверийн алдааг илгээх webhook (Slack/Discord/Teams/Telegram прокси)
 	RateLimit         bool     // RATE_LIMIT=off бол IP-ийн хязгаарлалт унтарна (зөвхөн тест)
 
-	VAPIDPublic  string // Web Push (хөтчийн мэдэгдэл)
-	VAPIDPrivate string
-	VAPIDSubject string // mailto:info@... эсвэл https://...
+	FCMServiceAccount string // Firebase service account JSON (Android push)
+	VAPIDPublic       string // Web Push (хөтчийн мэдэгдэл)
+	VAPIDPrivate      string
+	VAPIDSubject      string // mailto:info@... эсвэл https://...
 
 	MessengerVerify string // Facebook Messenger webhook verify token
 	MessengerSecret string // App secret (X-Hub-Signature-256 шалгах)
@@ -70,6 +71,7 @@ func LoadConfig() Config {
 		BootstrapPassword: env("BOOTSTRAP_ADMIN_PASSWORD", ""),
 		AlertWebhook:      env("ALERT_WEBHOOK_URL", ""),
 		RateLimit:         env("RATE_LIMIT", "on") != "off",
+		FCMServiceAccount: os.Getenv("FCM_SERVICE_ACCOUNT"),
 		VAPIDPublic:       env("VAPID_PUBLIC_KEY", ""),
 		VAPIDPrivate:      env("VAPID_PRIVATE_KEY", ""),
 		VAPIDSubject:      env("VAPID_SUBJECT", "mailto:admin@example.com"),

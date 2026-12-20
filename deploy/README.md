@@ -46,6 +46,16 @@ API-ийн хаяг тодорхой болмогц репод хоёр газа
 Эсвэл Cloudflare-ийн самбараас: `NEXT_PUBLIC_*` → Worker → Settings → **Build** → Variables; `API_URL` → **Variables and Secrets**
 (`keep_vars: true` тул deploy бүрт устахгүй). Өөрчилсний дараа **Retry build**.
 
+## 3b. Утасны push мэдэгдэл (Firebase, үнэгүй)
+1. https://console.firebase.google.com → **Add project** (Analytics хэрэггүй).
+2. **Add app → Android** → package name `mn.naizuud.cargo` → **Register** → `google-services.json` татна.
+   GitHub → репо → Settings → Secrets and variables → Actions → **New repository secret** → нэр `GOOGLE_SERVICES_JSON`, утга нь файлын бүх агуулга.
+   Дараа нь Actions → **Android APK** → Run workflow → шинэ APK суулгана.
+3. Firebase → ⚙ Project settings → **Service accounts** → **Generate new private key** → JSON файл.
+   Render → naizuud-api → Environment → `FCM_SERVICE_ACCOUNT` = файлын бүх агуулга (нууц — чатад бүү бичээрэй).
+4. Админ → «Мэдэгдэл» хэсгээс хүссэн мэдэгдлээ бүх харилцагч / салбар / чиглэл / нэг хүн рүү илгээнэ.
+   Ачааны төлөв солигдоход автомат мэдэгдэл явна (Чиглэл → төлөв бүрийн «мэдэгдэл»).
+
 ## 4. Эхний нэвтрэлт
 `https://<вэб>/admin/login` → нэвтрэх нэр **admin**, нууц үг **admin** (эсвэл `BOOTSTRAP_ADMIN_PASSWORD`).
 Шууд шинэ нууц үг тавиулна (bcrypt хэш нь Supabase `profiles.password_hash`-д). Дараа нь «Миний бүртгэл» → **2FA тохируулах**.

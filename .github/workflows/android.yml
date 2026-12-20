@@ -26,6 +26,12 @@ jobs:
       - name: Install
         working-directory: mobile
         run: npm ci && npx tsc --noEmit
+      - name: Firebase (google-services.json) — push мэдэгдэлд
+        working-directory: mobile
+        env: { GSJ: "${{ secrets.GOOGLE_SERVICES_JSON }}" }
+        run: |
+          if [ -n "$GSJ" ] && [ ! -f google-services.json ]; then printf '%s' "$GSJ" > google-services.json; fi
+          if [ -f google-services.json ]; then node -e "JSON.parse(require('fs').readFileSync('google-services.json'))" && echo "Firebase push: идэвхтэй"; else echo "::warning::google-services.json алга — утасны push ажиллахгүй (апп доторх мэдэгдэл ажиллана)"; fi
       - name: Prebuild
         working-directory: mobile
         env: { EXPO_OFFLINE: "1", CI: "1" }

@@ -117,7 +117,7 @@ export const api = {
   // мэдэгдэл
   inbox: () => call<{ items: InboxItem[]; unread: number }>("GET", "/my/inbox"),
   inboxRead: (p: { ids?: number[]; all?: boolean }) => call<void>("POST", "/my/inbox/read", p),
-  pushToken: (token: string) => call<void>("POST", "/my/push-token", { token, platform: "expo" }),
+  pushToken: (token: string, platform: "expo" | "fcm" = "expo") => call<void>("POST", "/my/push-token", { token, platform }),
   messengerCode: () => call<{ code: string; page: string; enabled: boolean }>("POST", "/my/messenger-code", {}),
   messengerUnlink: () => call<void>("DELETE", "/my/messenger"),
 };

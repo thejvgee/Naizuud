@@ -69,12 +69,14 @@ func (a *App) deliverPush(ctx context.Context, ids []string, title, body string,
 		return
 	}
 	var expo []PushMessage
-	var web []string
+	var web, fcm []string
 	for rows.Next() {
 		var t, pl string
 		if rows.Scan(&t, &pl) == nil {
 			if pl == "web" {
 				web = append(web, t)
+			} else if pl == "fcm" {
+				fcm = append(fcm, t)
 			} else {
 				expo = append(expo, PushMessage{To: t, Title: title, Body: body, Data: data})
 			}
@@ -88,6 +90,9 @@ func (a *App) deliverPush(ctx context.Context, ids []string, title, body string,
 	}
 	if len(web) > 0 {
 		a.sendWebPush(ctx, web, title, body, data)
+	}
+	if len(fcm) > 0 {
+		a.sendFCM(ctx, fcm, title, body, data)
 	}
 	a.messengerNotify(ctx, ids, title+"\n"+body)
 }
