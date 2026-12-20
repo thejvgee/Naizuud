@@ -4,10 +4,12 @@ name: API keep-alive
 on:
   schedule:
     - cron: "*/10 * * * *"
+    - cron: "23 4 * * *"   # өдөрт нэг: Supabase-ийг шууд сэрээх
   workflow_dispatch:
 permissions: {}
 jobs:
   ping:
+    if: github.event.schedule != '23 4 * * *'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -18,3 +20,13 @@ jobs:
             sleep 15
           done
           echo "::error::API хариу өгөхгүй байна"; exit 1
+
+  supabase:
+    if: github.event.schedule == '23 4 * * *' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Ping Supabase REST (RLS тул хоосон [] буцаана)
+        run: |
+          curl -fsS -m 30 -A naizuud-keepalive "https://glmtzjvpvextdubwhafk.supabase.co/rest/v1/routes?select=id&limit=1" \
+            -H "apikey: sb_publishable_RMzPWN83MpeGhWOkXz9zgw_S2Ig20f1"
